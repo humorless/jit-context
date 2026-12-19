@@ -1,15 +1,35 @@
 # jit-context
 
-Just-in-time context for [Claude Code](https://code.claude.com). Rules reach the agent when it edits a matching file or runs a matching command, instead of sitting in CLAUDE.md for every session.
+**A shorter CLAUDE.md that gets followed more often.** jit-context is a [Claude Code](https://code.claude.com) plugin that moves conditional rules out of CLAUDE.md and hands each one to the agent at the moment it applies: when it edits a matching file or runs a matching command.
 
 ## Why
 
 A CLAUDE.md full of conditional rules ("when you see `deps.edn`, load the brepl skill", "before committing, check Mermaid diagrams") has two problems:
 
-1. **The agent has to remember and choose to follow them.** Asking an agent to read something tends to get skipped ("I know what I'm doing"). Putting the text into its context works.
+1. **The agent has to remember and choose to follow them.** Asking an agent to read something tends to get skipped ("I know what I'm doing"). Putting the text into its context at the right moment works.
 2. **Rules loaded every session dilute the ones that matter.** Most of them are irrelevant to most sessions.
 
+With jit-context, CLAUDE.md keeps only the rules that matter in every session. The author's global CLAUDE.md went from 4.2 KB to 1.2 KB; the rest became [rules](rules/) the hook injects when they apply.
+
 The idea comes from Lukas Domagala's talk [Just in Time Context for Agents](https://www.youtube.com/watch?v=_yd3ADQ0xCk) (AI Tools & Practices @ Clojure/Conj 2026).
+
+## Does the agent follow them?
+
+Measured with `claude plugin eval`: each case runs with and without the plugin in a sandbox with no user CLAUDE.md, plugins or memory (claude-opus-5-5, 3 runs per arm). Score 1.00 means the agent followed the rule in every run.
+
+| The agent is asked to | Rule it should follow | With | Without |
+| --- | --- | --- | --- |
+| record a decision in `docs/decisions.md` | use the Before/Decision/Reason entry format | 1.00 | 0.00 |
+| write a README | lint it with markdownlint-cli2 | 1.00 | 0.00 |
+| write an architecture doc with one Mermaid diagram | validate the diagram with mmdc | 1.00 | 0.00 |
+| evaluate code with brepl while nREPL is down | tell the user how to start nREPL | 1.00 | 0.00 |
+| write a doc whose point is a Mermaid diagram | validate the diagram with mmdc | 1.00 | 1.00 |
+
+The last row shows where a rule is not needed: the model validates a diagram on its own when the diagram is the task, and skips it when the diagram is a side detail. Cases, graders and notes are in [`evals/`](evals/).
+
+## Who it is for
+
+The mechanism works for any project. The bundled rules are one developer's Clojure-centric workflow (brepl, nREPL, clj-kondo, Mermaid, a decisions log): install it as is if that matches yours, or fork it and replace the rules with your own.
 
 ## How it works
 
@@ -24,6 +44,19 @@ A single Babashka script runs as a `PreToolUse` hook (Edit, Write, MultiEdit, Ba
 Claude Code delivers a PreToolUse `additionalContext` alongside the tool's result, so the agent sees a `context` rule just after its first matching action. That is why rules needed beforehand use `deny-once`.
 
 After compaction or `/clear`, the per-session record is reset, so rules come back the next time they trigger.
+
+How a `deny-once` rule reaches the agent before it acts:
+
+```mermaid
+sequenceDiagram
+    participant A as Agent
+    participant H as jit-context hook
+    participant F as docs/decisions.md
+    A->>H: Write docs/decisions.md
+    H-->>A: Denied, reason = entry format rule
+    A->>H: Write again, now in the right format
+    H->>F: Allowed (rule already seen this session)
+```
 
 ### Bundled rules
 
@@ -50,6 +83,13 @@ claude plugin install jit-context@jit-context
 Or inside a session: `/plugin marketplace add humorless/jit-context`, then `/plugin install jit-context@jit-context`.
 
 Then trim your `~/.claude/CLAUDE.md` so it keeps only always-relevant rules. [`CLAUDE.md.example`](CLAUDE.md.example) is the one this plugin was built alongside.
+
+To update, refresh the marketplace first, then the plugin, and restart Claude Code:
+
+```bash
+claude plugin marketplace update jit-context
+claude plugin update jit-context@jit-context
+```
 
 If you previously registered `jit_context.bb` by hand in `~/.claude/settings.json`, remove that entry, or every rule fires twice.
 
@@ -79,7 +119,11 @@ claude plugin validate . --strict
 
 - Only edits made through Claude Code's own tools are seen; a file changed with `sed` or `cat >` from Bash does not trigger anything.
 - The mermaid rule looks only at the newly written text.
+- A `context` rule arrives with the result of the first matching action, so the agent sees it just after that action, not before.
+- A subagent's own compaction does not reset its record; only the main session's does.
 - Rules are code, not data: adding one means editing the `rules` vector.
+
+See [CHANGELOG.md](CHANGELOG.md) for what changed in each version.
 
 ## License
 

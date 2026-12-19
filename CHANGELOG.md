@@ -6,6 +6,14 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+### Added
+
+- Plugin-fired indicators (`arm: with-only` graders) for the `decisions-format` and `nrepl-down` eval cases.
+
+### Changed
+
+- README leads with the goal (a shorter CLAUDE.md that is followed more often), shows the eval results, adds a deny-once sequence diagram and update instructions.
+
 ## [0.1.4] - 2026-12-19
 
 ### Fixed
