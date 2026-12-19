@@ -61,7 +61,7 @@ If you previously registered `jit_context.bb` by hand in `~/.claude/settings.jso
   jq -r '"\(.rules|join(",")) \(.mode)"' ~/.claude/logs/jit-context.jsonl | sort | uniq -c | sort -rn
   ```
 
-- Which rules a session has seen: `~/.claude/state/jit-context/<session_id>.edn`, cleaned after 7 days. Subagents share the session's `session_id` but have their own context, so each one gets its own record (`<session_id>__<agent_id>.edn`) and receives rules the main session has already seen.
+- Which rules a session has seen: one empty marker file per rule in `~/.claude/state/jit-context/<session_id>/` (subagents: `<session_id>__<agent_id>/`, since they share the session's `session_id` but have their own context and must receive rules the main session has already seen). Creating a marker is atomic, so parallel tool calls inject a rule once without any lock. Records untouched for 7 days are deleted.
 - Environment overrides: `JIT_CONTEXT_DIR` (rules), `JIT_CONTEXT_STATE_DIR`, `JIT_CONTEXT_LOG`, `JIT_CONTEXT_BREPL_SKILL`.
 
 Any error inside the hook is written to stderr and the tool call is allowed, so a broken hook never blocks work.

@@ -17,10 +17,7 @@
 (ns jit-context
   (:require [babashka.fs :as fs]
             [cheshire.core :as json]
-            [clojure.edn :as edn]
-            [clojure.string :as str])
-  (:import [java.nio.channels FileChannel]
-           [java.nio.file OpenOption StandardOpenOption]))
+            [clojure.string :as str]))
 
 (def home (System/getProperty "user.home"))
 (def ctx-dir (or (System/getenv "JIT_CONTEXT_DIR")
@@ -45,41 +42,28 @@
 
 ;; ---- state ----
 
-;; Subagents share the session's session_id but have their own context.
-;; Claude Code adds agent_id to calls made inside a subagent, so the record is
-;; keyed by session_id + agent_id.
-(defn state-file
-  ([session-id] (state-file session-id nil))
+;; One directory per context, one empty marker file per injected rule. Creating a
+;; file that must not exist yet is atomic, so when several tool calls run at once
+;; exactly one of them creates the marker and injects the rule; no lock is needed.
+;; Subagents share the session's session_id but have their own context. Claude Code
+;; adds agent_id to calls made inside a subagent, so the directory is keyed by
+;; session_id + agent_id.
+(defn record-dir
+  ([session-id] (record-dir session-id nil))
   ([session-id agent-id]
    (let [safe #(str/replace (str %) #"[^\w.-]" "_")]
      (str (fs/path state-dir (str (safe session-id)
-                                  (when agent-id (str "__" (safe agent-id)))
-                                  ".edn"))))))
+                                  (when agent-id (str "__" (safe agent-id)))))))))
 
-(defn load-state [f]
-  (let [s (when (fs/exists? f) (slurp f))]
-    (if (str/blank? s) #{} (set (edn/read-string s)))))
+(defn injected? [dir id] (fs/exists? (fs/path dir (name id))))
 
-(defn save-state!
-  "Writes to a temp file and renames it over f, so a reader never sees half a file."
-  [f ids]
-  (fs/create-dirs state-dir)
-  (let [tmp (fs/create-temp-file {:dir state-dir :prefix ".tmp-" :suffix ".edn"})]
-    (spit (str tmp) (pr-str ids))
-    (fs/move tmp f {:replace-existing true :atomic-move true})))
-
-(defn with-state-lock
-  "Runs thunk holding an exclusive lock on f's lock file. An agent often makes
-  several tool calls at once; without the lock they all read the record before
-  any of them writes it, and the rule is injected several times. Closing the
-  channel releases the lock."
-  [f thunk]
-  (fs/create-dirs state-dir)
-  (with-open [ch (FileChannel/open (fs/path (str f ".lock"))
-                                   (into-array OpenOption [StandardOpenOption/CREATE
-                                                           StandardOpenOption/WRITE]))]
-    (.lock ch)
-    (thunk)))
+(defn claim!
+  "Creates the marker for rule id. True only for the one call that created it."
+  [dir id]
+  (fs/create-dirs dir)
+  (try (fs/create-file (fs/path dir (name id)))
+       true
+       (catch java.nio.file.FileAlreadyExistsException _ false)))
 
 ;; ---- facts about the tool call ----
 
@@ -153,26 +137,29 @@
                         :additionalContext text}})
 
 (defn pre-tool-use
-  "Returns {:out output (nil means print nothing) :seen new state :fired rule ids :mode}."
-  [event seen]
+  "Returns {:out output (nil means print nothing) :fired rule ids :mode}.
+  Rule text is built before any marker is created, so a failure there leaves the
+  rule unclaimed and it is tried again on the next call."
+  [event dir]
   (let [f (facts event)]
     (if (and (= "Bash" (:tool f)) (needs-repl? (:command f))
              (not (port-open? (nrepl-port (:command f) (:cwd f)))))
       {:out (deny (str/replace (snippet "nrepl-start.md") "{{port}}"
                                (str (nrepl-port (:command f) (:cwd f)))))
-       :seen seen :fired [:nrepl-down] :mode :deny}
+       :fired [:nrepl-down] :mode :deny}
       (let [hits (->> rules
                       (filter #(contains? (:tools %) (:tool f)))
-                      (remove #(contains? seen (:id %)))
+                      (remove #(injected? dir (:id %)))
                       (filter #((:when %) f)))
             denies (filter #(= :deny-once (:mode %)) hits)
-            fired (if (seq denies) denies hits)
-            seen' (into seen (map :id fired))
-            text (str/join "\n---\n\n" (map #((:inject %)) fired))]
+            ;; deny-once rules go first; context rules wait for the retry
+            candidates (mapv #(assoc % :text ((:inject %))) (if (seq denies) denies hits))
+            fired (filterv #(claim! dir (:id %)) candidates)
+            text (str/join "\n---\n\n" (map :text fired))]
         (cond
-          (empty? fired) {:seen seen}
-          (seq denies) {:out (deny text) :seen seen' :fired (mapv :id fired) :mode :deny-once}
-          :else {:out (context text) :seen seen' :fired (mapv :id fired) :mode :context})))))
+          (empty? fired) {}
+          (seq denies) {:out (deny text) :fired (mapv :id fired) :mode :deny-once}
+          :else {:out (context text) :fired (mapv :id fired) :mode :context})))))
 
 (defn log! [event {:keys [fired mode]}]
   (let [{:keys [tool path command]} (facts event)
@@ -190,34 +177,29 @@
                  :target target
                  :rules (map name fired)
                  :mode (name mode)})
-               "
-")
+               "\n")
           :append true)))
 
-(defn cleanup-old-state! []
+(defn cleanup-old-state!
+  "Deletes records (and files left by older versions) untouched for 7 days."
+  []
   (when (fs/exists? state-dir)
     (let [cutoff (- (System/currentTimeMillis) (* 7 24 3600 1000))]
       (doseq [f (fs/list-dir state-dir)
               :when (< (.toMillis (fs/last-modified-time f)) cutoff)]
-        (fs/delete-if-exists f)))))
+        (if (fs/directory? f) (fs/delete-tree f) (fs/delete-if-exists f))))))
 
 (defn handle [event]
   (case (:hook_event_name event)
-    "PreToolUse" (let [f (state-file (:session_id event) (:agent_id event))
-                       {:keys [out] :as result}
-                       (with-state-lock f
-                         (fn []
-                           (let [seen (load-state f)
-                                 {seen' :seen :as result} (pre-tool-use event seen)]
-                             (when (not= seen seen') (save-state! f seen'))
-                             result)))]
+    "PreToolUse" (let [{:keys [out] :as result}
+                       (pre-tool-use event (record-dir (:session_id event) (:agent_id event)))]
                    (when out
                      (try (log! event result)
                           (catch Exception e
                             (binding [*out* *err*] (println "jit-context log error:" (ex-message e))))))
                    out)
     "SessionStart" (do (when (contains? #{"compact" "clear"} (:source event))
-                         (fs/delete-if-exists (state-file (:session_id event))))
+                         (fs/delete-tree (record-dir (:session_id event))))
                        (cleanup-old-state!)
                        nil)
     nil))

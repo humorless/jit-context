@@ -6,6 +6,12 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+## [0.1.3] - 2026-12-19
+
+### Changed
+
+- The injection record is now one empty marker file per rule instead of a locked EDN file. Creating a marker is atomic, so parallel tool calls still inject a rule exactly once, without a lock, and calls that match no rule no longer touch the file system. Records from earlier versions are not read, so each rule is injected once more after upgrading.
+
 ### Added
 
 - This changelog and version tags.
@@ -44,7 +50,8 @@ All notable changes to this project are documented here. The format follows [Kee
 - Rules are injected again after compaction or `/clear`.
 - A trigger log at `~/.claude/logs/jit-context.jsonl`.
 
-[Unreleased]: https://github.com/humorless/jit-context/compare/v0.1.2...HEAD
+[Unreleased]: https://github.com/humorless/jit-context/compare/v0.1.3...HEAD
+[0.1.3]: https://github.com/humorless/jit-context/compare/v0.1.2...v0.1.3
 [0.1.2]: https://github.com/humorless/jit-context/compare/v0.1.1...v0.1.2
 [0.1.1]: https://github.com/humorless/jit-context/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/humorless/jit-context/releases/tag/v0.1.0

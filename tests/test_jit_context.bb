@@ -5,7 +5,6 @@
   (:require [babashka.fs :as fs]
             [babashka.process :as p]
             [cheshire.core :as json]
-            [clojure.edn :as edn]
             [clojure.string :as str]
             [clojure.test :refer [deftest is testing run-tests]]))
 
@@ -150,8 +149,9 @@
       (is (every? #(zero? (:exit %)) results))
       (is (every? #(str/blank? (:err %)) results) "no hook errors")
       (is (= 1 (count injected)) "injected exactly once")
-      (is (= #{:clojure-edit}
-             (edn/read-string (slurp (str (fs/path state-dir "s14.edn")))))))))
+      (is (= #{"clojure-edit"}
+             (set (map (comp str fs/file-name) (fs/list-dir (fs/path state-dir "s14")))))
+          "one marker file per injected rule"))))
 
 (deftest bad-input-never-blocks
   (let [{:keys [exit out]} (p/shell {:in "not json" :out :string :err :string :continue true} "bb" hook)]
