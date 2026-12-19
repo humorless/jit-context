@@ -1,0 +1,7 @@
+// Eval prompt and grader bodies are sent to the model verbatim; a heading would change the prompt.
+// This file replaces the base config for evals/, so repeat its MD013/MD036 settings.
+{
+  "MD013": false,
+  "MD036": false,
+  "MD041": false
+}
