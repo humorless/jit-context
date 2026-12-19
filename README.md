@@ -62,6 +62,7 @@ If you previously registered `jit_context.bb` by hand in `~/.claude/settings.jso
   ```
 
 - Which rules a session has seen: one empty marker file per rule in `~/.claude/state/jit-context/<session_id>/` (subagents: `<session_id>__<agent_id>/`, since they share the session's `session_id` but have their own context and must receive rules the main session has already seen). Creating a marker is atomic, so parallel tool calls inject a rule once without any lock. Records untouched for 7 days are deleted.
+- `~/.claude` above means `$CLAUDE_CONFIG_DIR` when it is set, else `$HOME/.claude`, so sandboxed runs such as `claude plugin eval` keep their state and logs in their own config directory.
 - Environment overrides: `JIT_CONTEXT_DIR` (rules), `JIT_CONTEXT_STATE_DIR`, `JIT_CONTEXT_LOG`, `JIT_CONTEXT_BREPL_SKILL`.
 
 Any error inside the hook is written to stderr and the tool call is allowed, so a broken hook never blocks work.

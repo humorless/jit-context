@@ -19,11 +19,18 @@
             [cheshire.core :as json]
             [clojure.string :as str]))
 
-(def home (System/getProperty "user.home"))
-(def ctx-dir (or (System/getenv "JIT_CONTEXT_DIR")
+(defn env [k] (let [v (System/getenv k)] (when-not (str/blank? v) v)))
+
+;; Babashka's user.home ignores $HOME, so it is only the last resort. Claude Code
+;; sets CLAUDE_CONFIG_DIR or HOME for sandboxed runs (e.g. claude plugin eval), and
+;; those runs must not write into the real ~/.claude or read the user's skills.
+(def config-dir (or (env "CLAUDE_CONFIG_DIR")
+                    (some-> (env "HOME") (fs/path ".claude") str)
+                    (str (fs/path (System/getProperty "user.home") ".claude"))))
+(def ctx-dir (or (env "JIT_CONTEXT_DIR")
                  (str (fs/path (fs/parent (fs/parent (fs/absolutize *file*))) "rules"))))
-(def state-dir (or (System/getenv "JIT_CONTEXT_STATE_DIR") (str (fs/path home ".claude" "state" "jit-context"))))
-(def log-file (or (System/getenv "JIT_CONTEXT_LOG") (str (fs/path home ".claude" "logs" "jit-context.jsonl"))))
+(def state-dir (or (env "JIT_CONTEXT_STATE_DIR") (str (fs/path config-dir "state" "jit-context"))))
+(def log-file (or (env "JIT_CONTEXT_LOG") (str (fs/path config-dir "logs" "jit-context.jsonl"))))
 (def default-port 1667)
 
 (defn snippet [file-name]
@@ -31,8 +38,8 @@
 
 (defn strip-frontmatter [s] (str/replace s #"(?s)\A---\n.*?\n---\n" ""))
 
-(def brepl-skill (or (System/getenv "JIT_CONTEXT_BREPL_SKILL")
-                     (str (fs/path home ".claude" "skills" "brepl" "SKILL.md"))))
+(def brepl-skill (or (env "JIT_CONTEXT_BREPL_SKILL")
+                     (str (fs/path config-dir "skills" "brepl" "SKILL.md"))))
 
 (defn brepl-guide []
   (if (fs/exists? brepl-skill)

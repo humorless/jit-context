@@ -6,6 +6,12 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+## [0.1.4] - 2026-12-19
+
+### Fixed
+
+- State, logs and the brepl skill are now found under `$CLAUDE_CONFIG_DIR`, else `$HOME/.claude`. Before, Babashka's `user.home` ignored `$HOME`, so sandboxed runs such as `claude plugin eval` wrote into the real `~/.claude` and read the user's own skills.
+
 ## [0.1.3] - 2026-12-19
 
 ### Changed
@@ -50,7 +56,8 @@ All notable changes to this project are documented here. The format follows [Kee
 - Rules are injected again after compaction or `/clear`.
 - A trigger log at `~/.claude/logs/jit-context.jsonl`.
 
-[Unreleased]: https://github.com/humorless/jit-context/compare/v0.1.3...HEAD
+[Unreleased]: https://github.com/humorless/jit-context/compare/v0.1.4...HEAD
+[0.1.4]: https://github.com/humorless/jit-context/compare/v0.1.3...v0.1.4
 [0.1.3]: https://github.com/humorless/jit-context/compare/v0.1.2...v0.1.3
 [0.1.2]: https://github.com/humorless/jit-context/compare/v0.1.1...v0.1.2
 [0.1.1]: https://github.com/humorless/jit-context/compare/v0.1.0...v0.1.1

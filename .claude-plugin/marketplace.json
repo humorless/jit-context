@@ -9,7 +9,7 @@
       "name": "jit-context",
       "source": "./",
       "description": "Just-in-time context for Claude Code: inject rules when the agent edits a matching file or runs a matching command, instead of loading them all from CLAUDE.md",
-      "version": "0.1.3"
+      "version": "0.1.4"
     }
   ]
 }

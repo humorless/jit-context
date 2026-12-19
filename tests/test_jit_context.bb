@@ -153,6 +153,37 @@
              (set (map (comp str fs/file-name) (fs/list-dir (fs/path state-dir "s14")))))
           "one marker file per injected rule"))))
 
+(defn run-hook-bare
+  "Runs the hook with only the given HOME / CLAUDE_CONFIG_DIR, no JIT_CONTEXT_* overrides."
+  [env event]
+  (let [{:keys [out exit]} (p/shell {:in (json/generate-string event)
+                                     :out :string
+                                     :extra-env (merge {"JIT_CONTEXT_STATE_DIR" ""
+                                                        "JIT_CONTEXT_LOG" ""
+                                                        "CLAUDE_CONFIG_DIR" ""}
+                                                       env)}
+                                    "bb" hook)]
+    (is (zero? exit))
+    out))
+
+(deftest sandboxed-runs-stay-in-their-own-config-dir
+  (let [clj-edit {:hook_event_name "PreToolUse" :session_id "s15" :cwd "/tmp"
+                  :tool_name "Edit" :tool_input {:file_path "/p/a.clj" :new_string "x"}}]
+    (testing "HOME is honoured (Babashka's user.home ignores it)"
+      (let [home (str (fs/create-temp-dir {:prefix "jit-home"}))]
+        (run-hook-bare {"HOME" home} clj-edit)
+        (is (fs/exists? (fs/path home ".claude" "state" "jit-context" "s15" "clojure-edit")))
+        (is (fs/exists? (fs/path home ".claude" "logs" "jit-context.jsonl")))
+        (fs/delete-tree home)))
+    (testing "CLAUDE_CONFIG_DIR wins over HOME"
+      (let [home (str (fs/create-temp-dir {:prefix "jit-home"}))
+            cfg (str (fs/create-temp-dir {:prefix "jit-cfg"}))]
+        (run-hook-bare {"HOME" home "CLAUDE_CONFIG_DIR" cfg} clj-edit)
+        (is (fs/exists? (fs/path cfg "state" "jit-context" "s15" "clojure-edit")))
+        (is (not (fs/exists? (fs/path home ".claude"))))
+        (fs/delete-tree home)
+        (fs/delete-tree cfg)))))
+
 (deftest bad-input-never-blocks
   (let [{:keys [exit out]} (p/shell {:in "not json" :out :string :err :string :continue true} "bb" hook)]
     (is (zero? exit))
