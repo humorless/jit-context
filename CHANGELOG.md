@@ -6,6 +6,8 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+## [0.1.5] - 2026-12-19
+
 ### Added
 
 - Plugin-fired indicators (`arm: with-only` graders) for the `decisions-format` and `nrepl-down` eval cases.
@@ -13,6 +15,11 @@ All notable changes to this project are documented here. The format follows [Kee
 ### Changed
 
 - README leads with the goal (a shorter CLAUDE.md that is followed more often), shows the eval results, adds a deny-once sequence diagram and update instructions.
+- Test session ids are named after their tests, and `/test-*/` is git-ignored.
+
+### Removed
+
+- `s15/`, an empty test marker directory committed by accident in 0.1.4.
 
 ## [0.1.4] - 2026-12-19
 
@@ -64,7 +71,8 @@ All notable changes to this project are documented here. The format follows [Kee
 - Rules are injected again after compaction or `/clear`.
 - A trigger log at `~/.claude/logs/jit-context.jsonl`.
 
-[Unreleased]: https://github.com/humorless/jit-context/compare/v0.1.4...HEAD
+[Unreleased]: https://github.com/humorless/jit-context/compare/v0.1.5...HEAD
+[0.1.5]: https://github.com/humorless/jit-context/compare/v0.1.4...v0.1.5
 [0.1.4]: https://github.com/humorless/jit-context/compare/v0.1.3...v0.1.4
 [0.1.3]: https://github.com/humorless/jit-context/compare/v0.1.2...v0.1.3
 [0.1.2]: https://github.com/humorless/jit-context/compare/v0.1.1...v0.1.2
