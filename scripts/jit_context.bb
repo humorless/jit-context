@@ -18,7 +18,9 @@
   (:require [babashka.fs :as fs]
             [cheshire.core :as json]
             [clojure.edn :as edn]
-            [clojure.string :as str]))
+            [clojure.string :as str])
+  (:import [java.nio.channels FileChannel]
+           [java.nio.file OpenOption StandardOpenOption]))
 
 (def home (System/getProperty "user.home"))
 (def ctx-dir (or (System/getenv "JIT_CONTEXT_DIR")
@@ -55,11 +57,29 @@
                                   ".edn"))))))
 
 (defn load-state [f]
-  (if (fs/exists? f) (edn/read-string (slurp f)) #{}))
+  (let [s (when (fs/exists? f) (slurp f))]
+    (if (str/blank? s) #{} (set (edn/read-string s)))))
 
-(defn save-state! [f ids]
+(defn save-state!
+  "Writes to a temp file and renames it over f, so a reader never sees half a file."
+  [f ids]
   (fs/create-dirs state-dir)
-  (spit f (pr-str ids)))
+  (let [tmp (fs/create-temp-file {:dir state-dir :prefix ".tmp-" :suffix ".edn"})]
+    (spit (str tmp) (pr-str ids))
+    (fs/move tmp f {:replace-existing true :atomic-move true})))
+
+(defn with-state-lock
+  "Runs thunk holding an exclusive lock on f's lock file. An agent often makes
+  several tool calls at once; without the lock they all read the record before
+  any of them writes it, and the rule is injected several times. Closing the
+  channel releases the lock."
+  [f thunk]
+  (fs/create-dirs state-dir)
+  (with-open [ch (FileChannel/open (fs/path (str f ".lock"))
+                                   (into-array OpenOption [StandardOpenOption/CREATE
+                                                           StandardOpenOption/WRITE]))]
+    (.lock ch)
+    (thunk)))
 
 ;; ---- facts about the tool call ----
 
@@ -184,9 +204,13 @@
 (defn handle [event]
   (case (:hook_event_name event)
     "PreToolUse" (let [f (state-file (:session_id event) (:agent_id event))
-                       seen (load-state f)
-                       {:keys [out] seen' :seen :as result} (pre-tool-use event seen)]
-                   (when (not= seen seen') (save-state! f seen'))
+                       {:keys [out] :as result}
+                       (with-state-lock f
+                         (fn []
+                           (let [seen (load-state f)
+                                 {seen' :seen :as result} (pre-tool-use event seen)]
+                             (when (not= seen seen') (save-state! f seen'))
+                             result)))]
                    (when out
                      (try (log! event result)
                           (catch Exception e

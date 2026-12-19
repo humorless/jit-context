@@ -5,6 +5,7 @@
   (:require [babashka.fs :as fs]
             [babashka.process :as p]
             [cheshire.core :as json]
+            [clojure.edn :as edn]
             [clojure.string :as str]
             [clojure.test :refer [deftest is testing run-tests]]))
 
@@ -131,6 +132,26 @@
   (testing "log records which agent triggered"
     (is (= {:agent_id "agent-2" :agent_type "general-purpose"}
            (select-keys (last (log-lines)) [:agent_id :agent_type])))))
+
+(deftest parallel-calls-inject-once-without-errors
+  (testing "an agent often issues several tool calls at once"
+    (let [n 24
+          event (fn [i] {:hook_event_name "PreToolUse" :session_id "s14" :cwd "/tmp"
+                         :tool_name "Edit"
+                         :tool_input {:file_path (str "/p/src/f" i ".clj") :new_string "x"}})
+          procs (doall (for [i (range n)]
+                         (p/process {:in (json/generate-string (event i))
+                                     :out :string :err :string
+                                     :extra-env {"JIT_CONTEXT_STATE_DIR" state-dir
+                                                 "JIT_CONTEXT_LOG" log-file}}
+                                    "bb" hook)))
+          results (map deref procs)
+          injected (filter #(str/includes? (:out %) "Clojure conventions") results)]
+      (is (every? #(zero? (:exit %)) results))
+      (is (every? #(str/blank? (:err %)) results) "no hook errors")
+      (is (= 1 (count injected)) "injected exactly once")
+      (is (= #{:clojure-edit}
+             (edn/read-string (slurp (str (fs/path state-dir "s14.edn")))))))))
 
 (deftest bad-input-never-blocks
   (let [{:keys [exit out]} (p/shell {:in "not json" :out :string :err :string :continue true} "bb" hook)]
