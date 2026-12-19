@@ -1,0 +1,50 @@
+<!-- markdownlint-configure-file {"MD024": {"siblings_only": true}} -->
+
+# Changelog
+
+All notable changes to this project are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html). The reasoning behind each change is in [docs/decisions.md](docs/decisions.md).
+
+## [Unreleased]
+
+### Added
+
+- This changelog and version tags.
+
+## [0.1.2] - 2026-12-19
+
+### Fixed
+
+- Parallel tool calls from one agent no longer inject the same rule several times, and can no longer read a half-written record and skip the injection. The record is now locked and written atomically.
+
+### Added
+
+- An eval suite for `claude plugin eval` (`evals/`) that runs each case with and without the plugin: decisions.md format, Markdown linting, Mermaid checks (as the point of the task and as a side detail), and brepl while nREPL is down. Results are in `evals/README.md`.
+
+### Changed
+
+- Code comments in the hook and its tests are in English.
+
+## [0.1.1] - 2026-12-19
+
+### Fixed
+
+- Subagents now receive rules the main session has already seen. Subagents share the session's `session_id` but have their own context, so each subagent now keeps its own record.
+
+### Added
+
+- Log lines include `agent_id` and `agent_type` when the call comes from a subagent.
+
+## [0.1.0] - 2026-12-19
+
+### Added
+
+- Initial release as a Claude Code plugin that is its own marketplace.
+- A PreToolUse hook that injects rules just in time, with two modes: `context` (added next to the tool's result, once per session) and `deny-once` (the first attempt is denied with the rule text; the retry passes).
+- Bundled rules: Clojure edits, the brepl guide, nREPL-down blocking, Markdown linting, Mermaid checks and the docs/decisions.md entry format.
+- Rules are injected again after compaction or `/clear`.
+- A trigger log at `~/.claude/logs/jit-context.jsonl`.
+
+[Unreleased]: https://github.com/humorless/jit-context/compare/v0.1.2...HEAD
+[0.1.2]: https://github.com/humorless/jit-context/compare/v0.1.1...v0.1.2
+[0.1.1]: https://github.com/humorless/jit-context/compare/v0.1.0...v0.1.1
+[0.1.0]: https://github.com/humorless/jit-context/releases/tag/v0.1.0
