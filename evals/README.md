@@ -17,6 +17,12 @@ claude plugin eval . --no-publish --allow-tools Bash Write Edit
 claude plugin eval . --case decisions-format --runs 1 --no-publish --allow-tools Bash Write Edit
 ```
 
+## Plugin-fired indicators
+
+`decisions-format` and `nrepl-down` also have a `plugin-fired` grader with `arm: with-only`: a regex over the run's trace for the text the hook sent. Under the with-without ablation it is reported as an unscored indicator, so a pass in the plugin arm can be told apart from the model doing the right thing on its own, and a Claude Code change that stops the hook from firing shows up even when scores stay high.
+
+Only deny-style rules can have one. A deny reason comes back as the tool result and is in the trace; text sent as PreToolUse `additionalContext` (the markdown and mermaid rules) is not in the trace, so a regex for it fails even in runs where the rule visibly worked (checked 2026-12-19). The brepl guide has no case: it fires only when nREPL is reachable, and the sandbox has none, so the nREPL check always denies first.
+
 `--no-publish` keeps the HTML report local; without it the report is published to claude.ai. Results go to `evals/results/` (ignored by git).
 
 ## Results
