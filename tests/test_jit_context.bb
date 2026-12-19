@@ -1,6 +1,6 @@
 #!/usr/bin/env bb
-;; jit_context.bb 的測試：以子行程執行 hook，餵入模擬的 hook JSON。
-;; 執行：bb test（或 bb tests/test_jit_context.bb）
+;; Tests for jit_context.bb: run the hook as a subprocess and feed it simulated hook JSON.
+;; Run: bb test (or bb tests/test_jit_context.bb)
 (ns test-jit-context
   (:require [babashka.fs :as fs]
             [babashka.process :as p]

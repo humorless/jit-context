@@ -1,16 +1,19 @@
 #!/usr/bin/env bb
-;; Just-in-time context hook（PreToolUse + SessionStart）。
+;; Just-in-time context hook (PreToolUse + SessionStart).
 ;;
-;; 規則不寫在 CLAUDE.md 讓 agent 自己記得，而是在「要做那個動作時」由 hook 注入：
-;;   - :context   隨該工具結果附上 additionalContext；同一個 session 只注入一次
-;;   - :deny-once 第一次先擋下並附上規則，agent 讀完重試時放行（動作前就必須知道的規則）
-;; 另外：執行 brepl 但 nREPL 沒開時，每次都擋下並附上啟動方式。
-;; SessionStart(compact|clear) 會清掉注入紀錄，compaction 之後重新注入。
-;; 每次觸發（注入或擋下）都在 ~/.claude/logs/jit-context.jsonl 追加一行，
-;; 含 transcript_path，之後可回頭對照 agent 有沒有照做。
+;; Rules are not kept in CLAUDE.md for the agent to remember; the hook injects them
+;; at the moment the agent is about to do the matching action:
+;;   - :context   adds additionalContext next to the tool's result, once per session
+;;   - :deny-once denies the first attempt with the rule as the reason, and lets the
+;;                retry through (for rules the agent must know before acting)
+;; Also: running brepl while nREPL is down is denied every time, with the start command.
+;; SessionStart(compact|clear) clears the record, so rules come back after compaction.
+;; Every trigger (inject or deny) appends one line to ~/.claude/logs/jit-context.jsonl,
+;; including transcript_path, so you can check later whether the agent followed it.
 ;;
-;; 規則內容放在 plugin 根目錄的 rules/*.md（可用 JIT_CONTEXT_DIR 覆蓋），文字中的 {{rules-dir}} 會換成實際路徑。
-;; 任何例外都放行（不能因為 hook 壞掉卡住工作）。
+;; Rule text lives in rules/*.md at the plugin root (override with JIT_CONTEXT_DIR);
+;; {{rules-dir}} in that text is replaced with the actual path.
+;; Any exception lets the call through: a broken hook must never block work.
 (ns jit-context
   (:require [babashka.fs :as fs]
             [cheshire.core :as json]
@@ -40,8 +43,9 @@
 
 ;; ---- state ----
 
-;; subagent 與主 session 共用 session_id，但 context 各自獨立；
-;; Claude Code 在 subagent 內的呼叫會帶 agent_id，所以紀錄以 session_id + agent_id 區分。
+;; Subagents share the session's session_id but have their own context.
+;; Claude Code adds agent_id to calls made inside a subagent, so the record is
+;; keyed by session_id + agent_id.
 (defn state-file
   ([session-id] (state-file session-id nil))
   ([session-id agent-id]
@@ -129,7 +133,7 @@
                         :additionalContext text}})
 
 (defn pre-tool-use
-  "回傳 {:out output（nil 表示不輸出） :seen 新的 state :fired 觸發的規則 id :mode}。"
+  "Returns {:out output (nil means print nothing) :seen new state :fired rule ids :mode}."
   [event seen]
   (let [f (facts event)]
     (if (and (= "Bash" (:tool f)) (needs-repl? (:command f))
