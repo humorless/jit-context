@@ -1,0 +1,15 @@
+{
+  "name": "jit-context",
+  "description": "Single-plugin marketplace for jit-context",
+  "owner": {
+    "name": "humorless"
+  },
+  "plugins": [
+    {
+      "name": "jit-context",
+      "source": "./",
+      "description": "Just-in-time context for Claude Code: inject rules when the agent edits a matching file or runs a matching command, instead of loading them all from CLAUDE.md",
+      "version": "0.1.0"
+    }
+  ]
+}

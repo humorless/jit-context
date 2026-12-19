@@ -1,0 +1,13 @@
+# Decisions
+
+## 2026-12-19 — Just-in-time context hooks replace conditional CLAUDE.md rules
+
+Before: The global CLAUDE.md (4.2 KB, loaded every session) held conditional rules: "on seeing deps.edn load the brepl skill", the nREPL start procedure, the Markdown lint command, the mmdc check and the decisions.md entry template. The agent had to remember and choose to follow them.
+Decision: Move those rules to rule files and inject them with a PreToolUse hook when the matching action happens: Clojure edit, brepl call, Markdown edit, mermaid block, docs/decisions.md edit. Each rule is injected once per session; SessionStart(compact|clear) resets that. Rules needed before the action (decisions.md format) deny the first attempt with the rule text; brepl is denied while nREPL is down. The brepl skill body is injected directly instead of asking the agent to load it. CLAUDE.md keeps only always-relevant rules (1.2 KB).
+Reason: "Just in Time Context for Agents" (Lukas Domagala, Clojure/Conj 2026): asking an agent to read docs gets skipped; injecting at the moment of the edit works, and rules loaded every session dilute the ones that matter. Claude Code docs: PreToolUse additionalContext arrives alongside the tool result, hence deny-once for rules that must precede the action. Observed live on first use: the decisions.md write was held once and passed on retry; Markdown and Clojure rules were injected.
+
+## 2026-12-19 — Ship as a Claude Code plugin that is its own marketplace
+
+Before: The hook lived in ~/.claude/hooks with its rules in ~/.claude/jit-context and was registered by hand in ~/.claude/settings.json, so a new machine needed manual setup.
+Decision: Package the repo as a plugin (hooks/hooks.json using ${CLAUDE_PLUGIN_ROOT}) and as a single-plugin marketplace (source "./"). The script finds rules relative to itself (../rules); the markdownlint config path is filled in through a {{rules-dir}} placeholder. The brepl guide falls back to a bundled short version when ~/.claude/skills/brepl/SKILL.md is missing. State and logs stay under ~/.claude so they survive plugin updates.
+Reason: Plugins register their own hooks, so installing on a new machine is two commands. ${CLAUDE_PLUGIN_ROOT} changes on every update, which rules out keeping state there.

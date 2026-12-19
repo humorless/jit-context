@@ -1,0 +1,23 @@
+# Global Claude Code Instructions
+
+Some rules are not written here: hooks inject them just in time, when you edit a matching file or run a matching command (the `jit-context` plugin). Treat injected context as part of these instructions.
+
+## Mandatory Development Rules
+
+When any design deviation or architectural choice is made, you must append an entry to docs/decisions.md. The entry format is supplied when you edit that file.
+
+Before marking any task as complete, you must run linter or formatter, and ensure zero errors or formatting warnings.
+
+## Tool Preferences
+
+Use `rg` instead of `grep`, `fd` instead of `find`, and `jq` for all JSON; a hook enforces this. If the modern tool gives unexpected results, fix its flags (e.g. `rg -uu`, `rg -P`, `fd -H -I`) instead of switching back. If one of these tools is not installed, report it explicitly instead of silently falling back.
+
+Use liteparse when handling PDF, DOCX, XLSX, images.
+
+## Diagrams
+
+Use Mermaid (flowchart/sequenceDiagram/stateDiagram) for workflows and decision trees.
+
+## Clojure / Babashka
+
+Clojure conventions, the brepl guide and the nREPL start command are injected when you edit Clojure files or run `brepl`.

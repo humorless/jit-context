@@ -1,0 +1,125 @@
+#!/usr/bin/env bb
+;; jit_context.bb 的測試：以子行程執行 hook，餵入模擬的 hook JSON。
+;; 執行：bb test（或 bb tests/test_jit_context.bb）
+(ns test-jit-context
+  (:require [babashka.fs :as fs]
+            [babashka.process :as p]
+            [cheshire.core :as json]
+            [clojure.string :as str]
+            [clojure.test :refer [deftest is testing run-tests]]))
+
+(def hook (str (fs/path (fs/parent (fs/parent (fs/absolutize *file*))) "scripts" "jit_context.bb")))
+(def state-dir (str (fs/create-temp-dir {:prefix "jit-test"})))
+(def log-file (str (fs/path state-dir "log" "jit-context.jsonl")))
+
+(defn log-lines []
+  (if (fs/exists? log-file)
+    (map #(json/parse-string % true) (str/split-lines (slurp log-file)))
+    []))
+
+(defn run-hook-env [env event]
+  (let [{:keys [out exit]} (p/shell {:in (json/generate-string event)
+                                     :out :string
+                                     :extra-env (merge {"JIT_CONTEXT_STATE_DIR" state-dir
+                                                        "JIT_CONTEXT_LOG" log-file}
+                                                       env)}
+                                    "bb" hook)]
+    (is (zero? exit))
+    (when-not (str/blank? out) (:hookSpecificOutput (json/parse-string out true)))))
+
+(defn run-hook [event] (run-hook-env {} event))
+
+(defn pre [sid tool input]
+  (run-hook {:hook_event_name "PreToolUse" :session_id sid :cwd "/tmp"
+             :tool_name tool :tool_input input}))
+
+(deftest clojure-edit-injects-once-per-session
+  (let [first-call (pre "s1" "Edit" {:file_path "/p/src/a.clj" :new_string "(ns a)"})
+        second-call (pre "s1" "Edit" {:file_path "/p/src/b.clj" :new_string "(ns b)"})]
+    (is (str/includes? (:additionalContext first-call) "clj-kondo"))
+    (is (nil? (:permissionDecision first-call)))
+    (is (nil? second-call))))
+
+(deftest unrelated-files-inject-nothing
+  (is (nil? (pre "s2" "Write" {:file_path "/p/x.txt" :content "hi"}))))
+
+(deftest markdown-and-mermaid-fire-together
+  (let [out (pre "s3" "Write" {:file_path "/p/doc.md"
+                               :content (str "# T\n\n" (apply str (repeat 3 (char 96))) "mermaid\nflowchart LR\n")})]
+    (is (str/includes? (:additionalContext out) "markdownlint-cli2"))
+    (is (str/includes? (:additionalContext out) "mmdc"))))
+
+(deftest mermaid-fires-later-when-first-md-edit-had-none
+  (pre "s4" "Write" {:file_path "/p/a.md" :content "# A\n"})
+  (let [out (pre "s4" "Edit" {:file_path "/p/a.md" :new_string (str (apply str (repeat 3 (char 96))) "mermaid\n")})]
+    (is (str/includes? (:additionalContext out) "mmdc"))
+    (is (not (str/includes? (:additionalContext out) "markdownlint-cli2")))))
+
+(deftest decisions-denied-once-then-allowed
+  (let [first-call (pre "s5" "Write" {:file_path "/p/docs/decisions.md" :content "## x"})
+        retry (pre "s5" "Write" {:file_path "/p/docs/decisions.md" :content "## x"})]
+    (is (= "deny" (:permissionDecision first-call)))
+    (is (str/includes? (:permissionDecisionReason first-call) "Superseded by"))
+    (testing "retry passes; markdown rule still applies"
+      (is (nil? (:permissionDecision retry)))
+      (is (str/includes? (:additionalContext retry) "markdownlint-cli2")))))
+
+(deftest brepl-denied-while-nrepl-down
+  (let [out (pre "s6" "Bash" {:command "brepl -p 1 '(+ 1 2)'"})
+        again (pre "s6" "Bash" {:command "brepl -p 1 '(+ 1 2)'"})]
+    (is (= "deny" (:permissionDecision out)))
+    (is (str/includes? (:permissionDecisionReason out) "port 1"))
+    (is (= "deny" (:permissionDecision again)) "keeps denying while down")))
+
+(deftest brepl-guide-injected-when-nrepl-up
+  (with-open [server (java.net.ServerSocket. 0)]
+    (let [port (.getLocalPort server)
+          out (pre "s7" "Bash" {:command (str "brepl -p " port " <<'EOF'\n(+ 1 2)\nEOF")})
+          again (pre "s7" "Bash" {:command (str "brepl -p " port " '(inc 1)'")})]
+      (is (str/includes? (:additionalContext out) "heredoc"))
+      (is (nil? again)))))
+
+(deftest brepl-offline-subcommands-and-mentions-pass
+  (is (nil? (pre "s8" "Bash" {:command "brepl balance src/a.clj"})))
+  (is (nil? (pre "s8" "Bash" {:command "rg brepl README.md"}))))
+
+(deftest compaction-resets-state
+  (pre "s9" "Edit" {:file_path "/p/a.clj" :new_string "x"})
+  (run-hook {:hook_event_name "SessionStart" :session_id "s9" :source "compact"})
+  (is (some? (pre "s9" "Edit" {:file_path "/p/a.clj" :new_string "x"}))))
+
+(deftest every-trigger-is-logged
+  (let [before (count (log-lines))]
+    (pre "s10" "Edit" {:file_path "/p/src/a.clj" :new_string "x"})
+    (pre "s10" "Edit" {:file_path "/p/src/b.clj" :new_string "x"})
+    (pre "s10" "Bash" {:command "brepl -p 1 '(+ 1 2)'"})
+    (pre "s10" "Write" {:file_path "/p/x.txt" :content "hi"})
+    (let [new-lines (drop before (log-lines))]
+      (is (= 2 (count new-lines)) "silent calls are not logged")
+      (is (= {:rules ["clojure-edit"] :mode "context" :target "/p/src/a.clj" :tool "Edit" :session_id "s10"}
+             (select-keys (first new-lines) [:rules :mode :target :tool :session_id])))
+      (is (= {:rules ["nrepl-down"] :mode "deny"}
+             (select-keys (second new-lines) [:rules :mode])))
+      (is (string? (:ts (first new-lines)))))))
+
+(deftest markdown-rule-points-at-bundled-lint-config
+  (let [out (pre "s11" "Write" {:file_path "/p/z.md" :content "# Z\n"})]
+    (is (not (str/includes? (:additionalContext out) "{{rules-dir}}")))
+    (is (str/includes? (:additionalContext out) "/rules/.markdownlint-cli2.jsonc"))))
+
+(deftest brepl-falls-back-when-skill-missing
+  (with-open [server (java.net.ServerSocket. 0)]
+    (let [out (run-hook-env {"JIT_CONTEXT_BREPL_SKILL" "/nonexistent/SKILL.md"}
+                            {:hook_event_name "PreToolUse" :session_id "s12" :cwd "/tmp"
+                             :tool_name "Bash"
+                             :tool_input {:command (str "brepl -p " (.getLocalPort server) " '(inc 1)'")}})]
+      (is (str/includes? (:additionalContext out) "heredoc pattern")))))
+
+(deftest bad-input-never-blocks
+  (let [{:keys [exit out]} (p/shell {:in "not json" :out :string :err :string :continue true} "bb" hook)]
+    (is (zero? exit))
+    (is (str/blank? out))))
+
+(let [{:keys [fail error]} (run-tests 'test-jit-context)]
+  (fs/delete-tree state-dir)
+  (System/exit (if (zero? (+ fail error)) 0 1)))

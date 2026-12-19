@@ -1,0 +1,5 @@
+{:tasks {test {:doc "Run the hook tests"
+              :task (shell "bb tests/test_jit_context.bb")}
+         lint {:doc "clj-kondo + cljfmt"
+               :task (do (shell "clj-kondo --lint scripts tests")
+                         (shell "cljfmt check scripts tests"))}}}

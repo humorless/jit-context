@@ -1,0 +1,11 @@
+{
+  "name": "jit-context",
+  "version": "0.1.0",
+  "description": "Just-in-time context for Claude Code: inject rules when the agent edits a matching file or runs a matching command, instead of loading them all from CLAUDE.md",
+  "author": {
+    "name": "humorless"
+  },
+  "homepage": "https://github.com/humorless/jit-context",
+  "repository": "https://github.com/humorless/jit-context",
+  "license": "MIT"
+}
