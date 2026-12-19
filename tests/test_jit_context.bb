@@ -39,30 +39,30 @@
              :tool_name tool :tool_input input}))
 
 (deftest clojure-edit-injects-once-per-session
-  (let [first-call (pre "s1" "Edit" {:file_path "/p/src/a.clj" :new_string "(ns a)"})
-        second-call (pre "s1" "Edit" {:file_path "/p/src/b.clj" :new_string "(ns b)"})]
+  (let [first-call (pre "test-inject-once" "Edit" {:file_path "/p/src/a.clj" :new_string "(ns a)"})
+        second-call (pre "test-inject-once" "Edit" {:file_path "/p/src/b.clj" :new_string "(ns b)"})]
     (is (str/includes? (:additionalContext first-call) "clj-kondo"))
     (is (nil? (:permissionDecision first-call)))
     (is (nil? second-call))))
 
 (deftest unrelated-files-inject-nothing
-  (is (nil? (pre "s2" "Write" {:file_path "/p/x.txt" :content "hi"}))))
+  (is (nil? (pre "test-unrelated-file" "Write" {:file_path "/p/x.txt" :content "hi"}))))
 
 (deftest markdown-and-mermaid-fire-together
-  (let [out (pre "s3" "Write" {:file_path "/p/doc.md"
+  (let [out (pre "test-md-and-mermaid" "Write" {:file_path "/p/doc.md"
                                :content (str "# T\n\n" (apply str (repeat 3 (char 96))) "mermaid\nflowchart LR\n")})]
     (is (str/includes? (:additionalContext out) "markdownlint-cli2"))
     (is (str/includes? (:additionalContext out) "mmdc"))))
 
 (deftest mermaid-fires-later-when-first-md-edit-had-none
-  (pre "s4" "Write" {:file_path "/p/a.md" :content "# A\n"})
-  (let [out (pre "s4" "Edit" {:file_path "/p/a.md" :new_string (str (apply str (repeat 3 (char 96))) "mermaid\n")})]
+  (pre "test-mermaid-later" "Write" {:file_path "/p/a.md" :content "# A\n"})
+  (let [out (pre "test-mermaid-later" "Edit" {:file_path "/p/a.md" :new_string (str (apply str (repeat 3 (char 96))) "mermaid\n")})]
     (is (str/includes? (:additionalContext out) "mmdc"))
     (is (not (str/includes? (:additionalContext out) "markdownlint-cli2")))))
 
 (deftest decisions-denied-once-then-allowed
-  (let [first-call (pre "s5" "Write" {:file_path "/p/docs/decisions.md" :content "## x"})
-        retry (pre "s5" "Write" {:file_path "/p/docs/decisions.md" :content "## x"})]
+  (let [first-call (pre "test-decisions-deny-once" "Write" {:file_path "/p/docs/decisions.md" :content "## x"})
+        retry (pre "test-decisions-deny-once" "Write" {:file_path "/p/docs/decisions.md" :content "## x"})]
     (is (= "deny" (:permissionDecision first-call)))
     (is (str/includes? (:permissionDecisionReason first-call) "Superseded by"))
     (testing "retry passes; markdown rule still applies"
@@ -70,8 +70,8 @@
       (is (str/includes? (:additionalContext retry) "markdownlint-cli2")))))
 
 (deftest brepl-denied-while-nrepl-down
-  (let [out (pre "s6" "Bash" {:command "brepl -p 1 '(+ 1 2)'"})
-        again (pre "s6" "Bash" {:command "brepl -p 1 '(+ 1 2)'"})]
+  (let [out (pre "test-nrepl-down" "Bash" {:command "brepl -p 1 '(+ 1 2)'"})
+        again (pre "test-nrepl-down" "Bash" {:command "brepl -p 1 '(+ 1 2)'"})]
     (is (= "deny" (:permissionDecision out)))
     (is (str/includes? (:permissionDecisionReason out) "port 1"))
     (is (= "deny" (:permissionDecision again)) "keeps denying while down")))
@@ -79,55 +79,55 @@
 (deftest brepl-guide-injected-when-nrepl-up
   (with-open [server (java.net.ServerSocket. 0)]
     (let [port (.getLocalPort server)
-          out (pre "s7" "Bash" {:command (str "brepl -p " port " <<'EOF'\n(+ 1 2)\nEOF")})
-          again (pre "s7" "Bash" {:command (str "brepl -p " port " '(inc 1)'")})]
+          out (pre "test-brepl-guide" "Bash" {:command (str "brepl -p " port " <<'EOF'\n(+ 1 2)\nEOF")})
+          again (pre "test-brepl-guide" "Bash" {:command (str "brepl -p " port " '(inc 1)'")})]
       (is (str/includes? (:additionalContext out) "heredoc"))
       (is (nil? again)))))
 
 (deftest brepl-offline-subcommands-and-mentions-pass
-  (is (nil? (pre "s8" "Bash" {:command "brepl balance src/a.clj"})))
-  (is (nil? (pre "s8" "Bash" {:command "rg brepl README.md"}))))
+  (is (nil? (pre "test-brepl-offline" "Bash" {:command "brepl balance src/a.clj"})))
+  (is (nil? (pre "test-brepl-offline" "Bash" {:command "rg brepl README.md"}))))
 
 (deftest compaction-resets-state
-  (pre "s9" "Edit" {:file_path "/p/a.clj" :new_string "x"})
-  (run-hook {:hook_event_name "SessionStart" :session_id "s9" :source "compact"})
-  (is (some? (pre "s9" "Edit" {:file_path "/p/a.clj" :new_string "x"}))))
+  (pre "test-compaction" "Edit" {:file_path "/p/a.clj" :new_string "x"})
+  (run-hook {:hook_event_name "SessionStart" :session_id "test-compaction" :source "compact"})
+  (is (some? (pre "test-compaction" "Edit" {:file_path "/p/a.clj" :new_string "x"}))))
 
 (deftest every-trigger-is-logged
   (let [before (count (log-lines))]
-    (pre "s10" "Edit" {:file_path "/p/src/a.clj" :new_string "x"})
-    (pre "s10" "Edit" {:file_path "/p/src/b.clj" :new_string "x"})
-    (pre "s10" "Bash" {:command "brepl -p 1 '(+ 1 2)'"})
-    (pre "s10" "Write" {:file_path "/p/x.txt" :content "hi"})
+    (pre "test-logging" "Edit" {:file_path "/p/src/a.clj" :new_string "x"})
+    (pre "test-logging" "Edit" {:file_path "/p/src/b.clj" :new_string "x"})
+    (pre "test-logging" "Bash" {:command "brepl -p 1 '(+ 1 2)'"})
+    (pre "test-logging" "Write" {:file_path "/p/x.txt" :content "hi"})
     (let [new-lines (drop before (log-lines))]
       (is (= 2 (count new-lines)) "silent calls are not logged")
-      (is (= {:rules ["clojure-edit"] :mode "context" :target "/p/src/a.clj" :tool "Edit" :session_id "s10"}
+      (is (= {:rules ["clojure-edit"] :mode "context" :target "/p/src/a.clj" :tool "Edit" :session_id "test-logging"}
              (select-keys (first new-lines) [:rules :mode :target :tool :session_id])))
       (is (= {:rules ["nrepl-down"] :mode "deny"}
              (select-keys (second new-lines) [:rules :mode])))
       (is (string? (:ts (first new-lines)))))))
 
 (deftest markdown-rule-points-at-bundled-lint-config
-  (let [out (pre "s11" "Write" {:file_path "/p/z.md" :content "# Z\n"})]
+  (let [out (pre "test-md-lint-config" "Write" {:file_path "/p/z.md" :content "# Z\n"})]
     (is (not (str/includes? (:additionalContext out) "{{rules-dir}}")))
     (is (str/includes? (:additionalContext out) "/rules/.markdownlint-cli2.jsonc"))))
 
 (deftest brepl-falls-back-when-skill-missing
   (with-open [server (java.net.ServerSocket. 0)]
     (let [out (run-hook-env {"JIT_CONTEXT_BREPL_SKILL" "/nonexistent/SKILL.md"}
-                            {:hook_event_name "PreToolUse" :session_id "s12" :cwd "/tmp"
+                            {:hook_event_name "PreToolUse" :session_id "test-brepl-fallback" :cwd "/tmp"
                              :tool_name "Bash"
                              :tool_input {:command (str "brepl -p " (.getLocalPort server) " '(inc 1)'")}})]
       (is (str/includes? (:additionalContext out) "heredoc pattern")))))
 
 (deftest subagents-keep-their-own-record
   (testing "a subagent shares the session_id but has its own context"
-    (is (some? (pre "s13" "Edit" {:file_path "/p/a.clj" :new_string "x"})))
-    (let [in-agent (pre-in-agent "s13" "agent-1" "Edit" {:file_path "/p/a.clj" :new_string "x"})]
+    (is (some? (pre "test-subagent-record" "Edit" {:file_path "/p/a.clj" :new_string "x"})))
+    (let [in-agent (pre-in-agent "test-subagent-record" "agent-1" "Edit" {:file_path "/p/a.clj" :new_string "x"})]
       (is (str/includes? (str (:additionalContext in-agent)) "Clojure conventions")))
-    (is (nil? (pre-in-agent "s13" "agent-1" "Edit" {:file_path "/p/b.clj" :new_string "x"})))
-    (is (some? (pre-in-agent "s13" "agent-2" "Edit" {:file_path "/p/a.clj" :new_string "x"})))
-    (is (nil? (pre "s13" "Edit" {:file_path "/p/c.clj" :new_string "x"})) "main session record unchanged"))
+    (is (nil? (pre-in-agent "test-subagent-record" "agent-1" "Edit" {:file_path "/p/b.clj" :new_string "x"})))
+    (is (some? (pre-in-agent "test-subagent-record" "agent-2" "Edit" {:file_path "/p/a.clj" :new_string "x"})))
+    (is (nil? (pre "test-subagent-record" "Edit" {:file_path "/p/c.clj" :new_string "x"})) "main session record unchanged"))
   (testing "log records which agent triggered"
     (is (= {:agent_id "agent-2" :agent_type "general-purpose"}
            (select-keys (last (log-lines)) [:agent_id :agent_type])))))
@@ -135,7 +135,7 @@
 (deftest parallel-calls-inject-once-without-errors
   (testing "an agent often issues several tool calls at once"
     (let [n 24
-          event (fn [i] {:hook_event_name "PreToolUse" :session_id "s14" :cwd "/tmp"
+          event (fn [i] {:hook_event_name "PreToolUse" :session_id "test-parallel-calls" :cwd "/tmp"
                          :tool_name "Edit"
                          :tool_input {:file_path (str "/p/src/f" i ".clj") :new_string "x"}})
           procs (doall (for [i (range n)]
@@ -150,7 +150,7 @@
       (is (every? #(str/blank? (:err %)) results) "no hook errors")
       (is (= 1 (count injected)) "injected exactly once")
       (is (= #{"clojure-edit"}
-             (set (map (comp str fs/file-name) (fs/list-dir (fs/path state-dir "s14")))))
+             (set (map (comp str fs/file-name) (fs/list-dir (fs/path state-dir "test-parallel-calls")))))
           "one marker file per injected rule"))))
 
 (defn run-hook-bare
@@ -167,19 +167,19 @@
     out))
 
 (deftest sandboxed-runs-stay-in-their-own-config-dir
-  (let [clj-edit {:hook_event_name "PreToolUse" :session_id "s15" :cwd "/tmp"
+  (let [clj-edit {:hook_event_name "PreToolUse" :session_id "test-sandbox-home" :cwd "/tmp"
                   :tool_name "Edit" :tool_input {:file_path "/p/a.clj" :new_string "x"}}]
     (testing "HOME is honoured (Babashka's user.home ignores it)"
       (let [home (str (fs/create-temp-dir {:prefix "jit-home"}))]
         (run-hook-bare {"HOME" home} clj-edit)
-        (is (fs/exists? (fs/path home ".claude" "state" "jit-context" "s15" "clojure-edit")))
+        (is (fs/exists? (fs/path home ".claude" "state" "jit-context" "test-sandbox-home" "clojure-edit")))
         (is (fs/exists? (fs/path home ".claude" "logs" "jit-context.jsonl")))
         (fs/delete-tree home)))
     (testing "CLAUDE_CONFIG_DIR wins over HOME"
       (let [home (str (fs/create-temp-dir {:prefix "jit-home"}))
             cfg (str (fs/create-temp-dir {:prefix "jit-cfg"}))]
         (run-hook-bare {"HOME" home "CLAUDE_CONFIG_DIR" cfg} clj-edit)
-        (is (fs/exists? (fs/path cfg "state" "jit-context" "s15" "clojure-edit")))
+        (is (fs/exists? (fs/path cfg "state" "jit-context" "test-sandbox-home" "clojure-edit")))
         (is (not (fs/exists? (fs/path home ".claude"))))
         (fs/delete-tree home)
         (fs/delete-tree cfg)))))
