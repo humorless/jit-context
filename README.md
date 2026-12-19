@@ -55,13 +55,13 @@ If you previously registered `jit_context.bb` by hand in `~/.claude/settings.jso
 
 ## Logs and state
 
-- Every trigger appends one line to `~/.claude/logs/jit-context.jsonl`: time, session, transcript path, tool, target, rules, mode. Use it to see which rules fire and to check in the transcript whether the agent followed them:
+- Every trigger appends one line to `~/.claude/logs/jit-context.jsonl`: time, session, agent id and type (inside a subagent), transcript path, tool, target, rules, mode. Use it to see which rules fire and to check in the transcript whether the agent followed them:
 
   ```bash
   jq -r '"\(.rules|join(",")) \(.mode)"' ~/.claude/logs/jit-context.jsonl | sort | uniq -c | sort -rn
   ```
 
-- Which rules a session has seen: `~/.claude/state/jit-context/<session_id>.edn`, cleaned after 7 days.
+- Which rules a session has seen: `~/.claude/state/jit-context/<session_id>.edn`, cleaned after 7 days. Subagents share the session's `session_id` but have their own context, so each one gets its own record (`<session_id>__<agent_id>.edn`) and receives rules the main session has already seen.
 - Environment overrides: `JIT_CONTEXT_DIR` (rules), `JIT_CONTEXT_STATE_DIR`, `JIT_CONTEXT_LOG`, `JIT_CONTEXT_BREPL_SKILL`.
 
 Any error inside the hook is written to stderr and the tool call is allowed, so a broken hook never blocks work.

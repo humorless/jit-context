@@ -11,3 +11,9 @@ Reason: "Just in Time Context for Agents" (Lukas Domagala, Clojure/Conj 2026): a
 Before: The hook lived in ~/.claude/hooks with its rules in ~/.claude/jit-context and was registered by hand in ~/.claude/settings.json, so a new machine needed manual setup.
 Decision: Package the repo as a plugin (hooks/hooks.json using ${CLAUDE_PLUGIN_ROOT}) and as a single-plugin marketplace (source "./"). The script finds rules relative to itself (../rules); the markdownlint config path is filled in through a {{rules-dir}} placeholder. The brepl guide falls back to a bundled short version when ~/.claude/skills/brepl/SKILL.md is missing. State and logs stay under ~/.claude so they survive plugin updates.
 Reason: Plugins register their own hooks, so installing on a new machine is two commands. ${CLAUDE_PLUGIN_ROOT} changes on every update, which rules out keeping state there.
+
+## 2026-12-19 — Keep a separate injection record per subagent
+
+Before: The "already injected" record was keyed by session_id alone. Subagents get the parent's session_id, so a rule the main session had seen was never injected into a subagent, and a rule a subagent triggered counted as seen for the main session, although each has its own context.
+Decision: Key the record by session_id plus agent_id, which Claude Code adds to hook input only for calls made inside a subagent (`<session_id>__<agent_id>.edn`). Log agent_id and agent_type too. Compaction still resets only the main session's record.
+Reason: Observed live in 0.1.0: a subagent editing a .clj file got no Clojure rules; a subagent's brepl call was logged with the parent's session_id; the raw hook input from the subagent carried `agent_id` and `agent_type`, the main session's did not. Covered by the test `subagents-keep-their-own-record`, which failed before the fix.

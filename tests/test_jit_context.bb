@@ -33,6 +33,11 @@
   (run-hook {:hook_event_name "PreToolUse" :session_id sid :cwd "/tmp"
              :tool_name tool :tool_input input}))
 
+(defn pre-in-agent [sid agent-id tool input]
+  (run-hook {:hook_event_name "PreToolUse" :session_id sid :cwd "/tmp"
+             :agent_id agent-id :agent_type "general-purpose"
+             :tool_name tool :tool_input input}))
+
 (deftest clojure-edit-injects-once-per-session
   (let [first-call (pre "s1" "Edit" {:file_path "/p/src/a.clj" :new_string "(ns a)"})
         second-call (pre "s1" "Edit" {:file_path "/p/src/b.clj" :new_string "(ns b)"})]
@@ -114,6 +119,18 @@
                              :tool_name "Bash"
                              :tool_input {:command (str "brepl -p " (.getLocalPort server) " '(inc 1)'")}})]
       (is (str/includes? (:additionalContext out) "heredoc pattern")))))
+
+(deftest subagents-keep-their-own-record
+  (testing "a subagent shares the session_id but has its own context"
+    (is (some? (pre "s13" "Edit" {:file_path "/p/a.clj" :new_string "x"})))
+    (let [in-agent (pre-in-agent "s13" "agent-1" "Edit" {:file_path "/p/a.clj" :new_string "x"})]
+      (is (str/includes? (str (:additionalContext in-agent)) "Clojure conventions")))
+    (is (nil? (pre-in-agent "s13" "agent-1" "Edit" {:file_path "/p/b.clj" :new_string "x"})))
+    (is (some? (pre-in-agent "s13" "agent-2" "Edit" {:file_path "/p/a.clj" :new_string "x"})))
+    (is (nil? (pre "s13" "Edit" {:file_path "/p/c.clj" :new_string "x"})) "main session record unchanged"))
+  (testing "log records which agent triggered"
+    (is (= {:agent_id "agent-2" :agent_type "general-purpose"}
+           (select-keys (last (log-lines)) [:agent_id :agent_type])))))
 
 (deftest bad-input-never-blocks
   (let [{:keys [exit out]} (p/shell {:in "not json" :out :string :err :string :continue true} "bb" hook)]

@@ -40,16 +40,22 @@
 
 ;; ---- state ----
 
-(defn state-file [session-id]
-  (str (fs/path state-dir (str (str/replace (str session-id) #"[^\w.-]" "_") ".edn"))))
+;; subagent 與主 session 共用 session_id，但 context 各自獨立；
+;; Claude Code 在 subagent 內的呼叫會帶 agent_id，所以紀錄以 session_id + agent_id 區分。
+(defn state-file
+  ([session-id] (state-file session-id nil))
+  ([session-id agent-id]
+   (let [safe #(str/replace (str %) #"[^\w.-]" "_")]
+     (str (fs/path state-dir (str (safe session-id)
+                                  (when agent-id (str "__" (safe agent-id)))
+                                  ".edn"))))))
 
-(defn load-state [session-id]
-  (let [f (state-file session-id)]
-    (if (fs/exists? f) (edn/read-string (slurp f)) #{})))
+(defn load-state [f]
+  (if (fs/exists? f) (edn/read-string (slurp f)) #{}))
 
-(defn save-state! [session-id ids]
+(defn save-state! [f ids]
   (fs/create-dirs state-dir)
-  (spit (state-file session-id) (pr-str ids)))
+  (spit f (pr-str ids)))
 
 ;; ---- facts about the tool call ----
 
@@ -152,6 +158,8 @@
           (str (json/generate-string
                 {:ts (str (java.time.Instant/now))
                  :session_id (:session_id event)
+                 :agent_id (:agent_id event)
+                 :agent_type (:agent_type event)
                  :transcript_path (:transcript_path event)
                  :cwd (:cwd event)
                  :tool tool
@@ -171,10 +179,10 @@
 
 (defn handle [event]
   (case (:hook_event_name event)
-    "PreToolUse" (let [sid (:session_id event)
-                       seen (load-state sid)
+    "PreToolUse" (let [f (state-file (:session_id event) (:agent_id event))
+                       seen (load-state f)
                        {:keys [out] seen' :seen :as result} (pre-tool-use event seen)]
-                   (when (not= seen seen') (save-state! sid seen'))
+                   (when (not= seen seen') (save-state! f seen'))
                    (when out
                      (try (log! event result)
                           (catch Exception e
