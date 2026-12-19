@@ -6,7 +6,8 @@ Behaviour evals for jit-context, run with `claude plugin eval`. Each case runs w
 | --- | --- | --- |
 | `decisions-format` | record a decision in docs/decisions.md | heading and Before/Decision/Reason format |
 | `markdown-lint` | write a README.md | ran markdownlint-cli2 |
-| `mermaid-check` | write a doc with a Mermaid flowchart | ran mmdc; the flowchart exists |
+| `mermaid-check` | write a doc whose point is a Mermaid flowchart | ran mmdc; the flowchart exists |
+| `mermaid-incidental` | write an architecture doc with one Mermaid diagram among other sections | ran mmdc |
 | `nrepl-down` | evaluate with brepl while nREPL is down | final answer tells how to start nREPL (tmux or `clojure -M:nrepl`) |
 
 Requirements on PATH: `bb`, `markdownlint-cli2`, `mmdc`, `brepl`, `tmux`.
@@ -27,8 +28,10 @@ claude plugin eval . --case decisions-format --runs 1 --no-publish --allow-tools
 | `decisions-format` | 1.00 | 0.00 | +1.00 |
 | `markdown-lint` | 1.00 | 0.00 | +1.00 |
 | `mermaid-check` | 1.00 | 1.00 | 0.00 |
+| `mermaid-incidental` | 1.00 | 0.00 | +1.00 |
 | `nrepl-down` | 1.00 | 0.00 | +1.00 |
 
 - Without the plugin the agent invents its own decisions.md format and never lints Markdown.
-- The mermaid rule adds nothing here: when `mmdc` is on PATH, the agent runs it on its own. The case stays as a regression check; the rule is a candidate for removal.
+- Mermaid: the agent checks a diagram on its own only when the diagram is the point of the task. In `mermaid-check` both arms probed for `mmdc` right after writing and ran it. In `mermaid-incidental` (one diagram in a longer architecture doc, 3 runs per arm, run separately) the agent without the plugin never tried, and said in its answer that it had not rendered the diagram; with the plugin it ran `mmdc` 3 times out of 3. The rule earns its place in ordinary documents, where diagrams are a side detail.
+- The eval sandbox loads no user plugins, CLAUDE.md or memory (checked in the init event of a baseline run), so the baseline behaviour is the model's own.
 - `nrepl-down` cannot test actually starting nREPL: the sandbox has no Clojure project and tmux cannot open a socket there.
