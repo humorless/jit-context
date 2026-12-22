@@ -4,8 +4,8 @@
 
 ```mermaid
 flowchart LR
-    A["Agent tool call<br>Read, Write, Edit, Bash"] --> CC["Claude Code rules<br>.claude/rules/ with paths<br>match: file path"]
-    A --> JC["jit-context hook<br>match: file path,<br>file content, shell command"]
+    A["Agent tool call<br>Read, Write, Edit, Bash"] --> CC["Claude Code rules<br>.claude/rules/<br>paths: file path"]
+    A --> JC["jit-context rules<br>globs: file path<br>content: file content<br>command: shell command"]
     CC --> C["Rule text in the<br>agent's context"]
     JC -- "context" --> C
     JC -- "deny-once, guard" --> D["Action held back,<br>rule text as the reason"]
