@@ -283,6 +283,29 @@
         (is (not (str/includes? ctx "name: brepl"))))
       (fs/delete-tree cfg))))
 
+;; ---- guard rules ----
+
+(deftest guard-rule-from-data
+  (let [dir (bundled-copy)
+        event {:hook_event_name "PreToolUse" :session_id "test-guard-data" :cwd "/tmp"
+               :tool_name "Bash" :tool_input {:command "probe now"}}]
+    (write-rule! dir "probe-down"
+                 (str "---\nmode: guard\ntriggers:\n  - tools: [Bash]\n    command: '^probe'\n"
+                      "check:\n  port-open:\n    port-from:\n      - value: 1\n---\ndown on {{port}}\n"))
+    (dotimes [_ 2]
+      (let [out (run-hook-env {"JIT_CONTEXT_DIR" dir} event)]
+        (is (= "deny" (:permissionDecision out)))
+        (is (= "down on 1\n" (:permissionDecisionReason out)))))))
+
+(deftest guard-uses-port-file-from-cwd
+  (with-open [server (java.net.ServerSocket. 0)]
+    (let [cwd (str (fs/create-temp-dir {:prefix "jit-cwd"}))]
+      (spit (str (fs/path cwd ".nrepl-port")) (str (.getLocalPort server)))
+      (is (not= "deny" (:permissionDecision
+                        (run-hook {:hook_event_name "PreToolUse" :session_id "test-guard-port-file" :cwd cwd
+                                   :tool_name "Bash" :tool_input {:command "brepl '(+ 1 2)'"}}))))
+      (fs/delete-tree cwd))))
+
 (let [{:keys [fail error]} (run-tests 'test-jit-context)]
   (run! fs/delete-tree [state-dir config-dir project-dir])
   (System/exit (if (zero? (+ fail error)) 0 1)))

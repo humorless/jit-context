@@ -3,16 +3,17 @@
 ;;
 ;; Rules are not kept in CLAUDE.md for the agent to remember; the hook injects them
 ;; at the moment the agent is about to do the matching action:
-;;   - :context   adds additionalContext next to the tool's result, once per session
-;;   - :deny-once denies the first attempt with the rule as the reason, and lets the
-;;                retry through (for rules the agent must know before acting)
-;; Also: running brepl while nREPL is down is denied every time, with the start command.
+;;   - context   adds additionalContext next to the tool's result, once per session
+;;   - deny-once denies the first attempt with the rule as the reason, and lets the
+;;               retry through (for rules the agent must know before acting)
+;;   - guard     denies every time while the rule's named check fails
 ;; SessionStart(compact|clear) clears the record, so rules come back after compaction.
 ;; Every trigger (inject or deny) appends one line to ~/.claude/logs/jit-context.jsonl,
 ;; including transcript_path, so you can check later whether the agent followed it.
 ;;
-;; Rule text lives in rules/*.md at the plugin root (override with JIT_CONTEXT_DIR);
-;; {{rules-dir}} in that text is replaced with the actual path.
+;; Each rule is a Markdown file whose frontmatter states when it fires; see
+;; jit-context.rules. Bundled rules live in rules/ at the plugin root (override
+;; with JIT_CONTEXT_DIR).
 ;; Any exception lets the call through: a broken hook must never block work.
 (ns jit-context
   (:require [babashka.classpath :as cp]
@@ -37,11 +38,6 @@
                  (str (fs/path (fs/parent (fs/parent (fs/absolutize *file*))) "rules"))))
 (def state-dir (or (env "JIT_CONTEXT_STATE_DIR") (str (fs/path config-dir "state" "jit-context"))))
 (def log-file (or (env "JIT_CONTEXT_LOG") (str (fs/path config-dir "logs" "jit-context.jsonl"))))
-(def default-port 1667)
-
-(defn snippet [file-name]
-  (str/replace (slurp (str (fs/path ctx-dir file-name))) "{{rules-dir}}" ctx-dir))
-
 
 ;; ---- state ----
 
@@ -74,26 +70,6 @@
   (str (:content input) (:new_string input)
        (str/join (map :new_string (:edits input)))))
 
-(def brepl-call #"(?m)(?:^|[;&|(]|\$\()\s*brepl(?:\s|$)")
-(def brepl-offline-call #"(?m)(?:^|[;&|(]|\$\()\s*brepl\s+(?:balance|hook|--help|-h|--version)\b")
-
-(defn needs-repl? [command]
-  (boolean (and command
-                (re-find brepl-call command)
-                (not (re-find brepl-offline-call command)))))
-
-(defn nrepl-port [command cwd]
-  (or (some-> (re-find #"(?:-p|--port)\s+(\d+)" (str command)) second parse-long)
-      (let [f (when cwd (fs/path cwd ".nrepl-port"))]
-        (when (and f (fs/exists? f)) (parse-long (str/trim (slurp (str f))))))
-      default-port))
-
-(defn port-open? [port]
-  (try (with-open [s (java.net.Socket.)]
-         (.connect s (java.net.InetSocketAddress. "127.0.0.1" (int port)) 300)
-         true)
-       (catch Exception _ false)))
-
 (def home (or (env "HOME") (System/getProperty "user.home")))
 
 (defn project-dir [cwd] (or (env "CLAUDE_PROJECT_DIR") cwd))
@@ -120,25 +96,33 @@
   {:hookSpecificOutput {:hookEventName "PreToolUse"
                         :additionalContext text}})
 
+(def separator "\n---\n\n")
+
 (defn pre-tool-use
   "Returns {:out output (nil means print nothing) :fired rule ids :mode}.
-  Rule text is built before any marker is created, so a failure there leaves the
-  rule unclaimed and it is tried again on the next call."
+  Guard rules whose check fails deny every time and record nothing. Otherwise
+  deny-once rules go first and context rules wait for the retry. Rule text is
+  built before any marker is created, so a failure there leaves the rule
+  unclaimed and it is tried again on the next call."
   [event dir]
-  (let [f (facts event)]
-    (if (and (= "Bash" (:tool f)) (needs-repl? (:command f))
-             (not (port-open? (nrepl-port (:command f) (:cwd f)))))
-      {:out (deny (str/replace (snippet "nrepl-start.txt") "{{port}}"
-                               (str (nrepl-port (:command f) (:cwd f)))))
-       :fired [:nrepl-down] :mode :deny}
-      (let [hits (->> (load-rules)
-                      (filter #(rules/matches? % f))
+  (let [f (facts event)
+        matched (filter #(rules/matches? % f) (load-rules))
+        failing (->> matched
+                     (filter #(= :guard (:mode %)))
+                     (keep (fn [rule]
+                             (let [{:keys [ok? vars]} (rules/run-check rule f)]
+                               (when-not ok? (assoc rule :text (rules/render rule vars))))))
+                     vec)]
+    (if (seq failing)
+      {:out (deny (str/join separator (map :text failing)))
+       :fired (mapv :id failing) :mode :deny}
+      (let [hits (->> matched
+                      (remove #(= :guard (:mode %)))
                       (remove #(injected? dir (:id %))))
             denies (filter #(= :deny-once (:mode %)) hits)
-            ;; deny-once rules go first; context rules wait for the retry
             candidates (mapv #(assoc % :text (rules/render % {})) (if (seq denies) denies hits))
             fired (filterv #(claim! dir (:id %)) candidates)
-            text (str/join "\n---\n\n" (map :text fired))]
+            text (str/join separator (map :text fired))]
         (cond
           (empty? fired) {}
           (seq denies) {:out (deny text) :fired (mapv :id fired) :mode :deny-once}

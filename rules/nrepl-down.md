@@ -1,3 +1,16 @@
+---
+mode: guard
+triggers:
+  - tools: [Bash]
+    command: '(?m)(?:^|[;&|(]|\$\()\s*brepl(?:\s|$)'
+    command-not: '(?m)(?:^|[;&|(]|\$\()\s*brepl\s+(?:balance|hook|--help|-h|--version)\b'
+check:
+  port-open:
+    port-from:
+      - flag: '-p|--port'
+      - file: .nrepl-port
+      - value: 1667
+---
 # nREPL is not reachable on port {{port}}, so brepl will fail. Start it first, then retry
 
 ```bash

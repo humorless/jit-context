@@ -6,7 +6,7 @@
             [clojure.string :as str]))
 
 (def tool-names #{"Edit" "Write" "MultiEdit" "Bash" "Read"})
-(def modes #{"context" "deny-once"})
+(def modes #{"context" "deny-once" "guard"})
 
 (def ^:private bom (str (char 0xFEFF)))
 
@@ -58,6 +58,61 @@
      :command (regex (:command t) "command")
      :command-not (regex (:command-not t) "command-not")}))
 
+;; ---- named checks ----
+;; A rule file only selects a check and passes parameters; it never runs a
+;; command. Project rules arrive with cloned repositories.
+
+(defn- resolve-in [base p]
+  (str (.resolve (fs/path (or base ".")) (str p))))
+
+(defn- parse-port-source [src]
+  (when-not (and (map? src) (= 1 (count src))) (invalid! "each port-from entry needs exactly one of flag, file, value"))
+  (let [[k v] (first src)]
+    (case k
+      :flag (do (regex v "port-from flag") {:flag (str v)})
+      :file {:file (str v)}
+      :value (if (integer? v) {:value v} (invalid! "port-from value must be an integer"))
+      (invalid! (str "unknown port-from source: " (name k))))))
+
+(def ^:private check-parsers
+  {:port-open (fn [params]
+                (let [sources (as-list (:port-from params))]
+                  (when (empty? sources) (invalid! "port-open needs port-from"))
+                  {:port-from (mapv parse-port-source sources)}))})
+
+(defn- parse-check [check]
+  (when-not (and (map? check) (= 1 (count check))) (invalid! "check must name exactly one check"))
+  (let [[k params] (first check)
+        parse (or (check-parsers k) (invalid! (str "unknown check: " (name k))))]
+    {k (parse params)}))
+
+(defn- source-port [src {:keys [tool command cwd]}]
+  (cond
+    (:flag src) (when (and (= "Bash" tool) command)
+                  (some-> (re-find (re-pattern (str "(?:" (:flag src) ")\\s+(\\d+)")) command) second parse-long))
+    (:file src) (let [f (resolve-in cwd (:file src))]
+                  (when (fs/regular-file? f)
+                    (try (parse-long (str/trim (slurp f))) (catch Exception _ nil))))
+    :else (:value src)))
+
+(defn- port-open? [port]
+  (try (with-open [s (java.net.Socket.)]
+         (.connect s (java.net.InetSocketAddress. "127.0.0.1" (int port)) 300)
+         true)
+       (catch Exception _ false)))
+
+(def ^:private check-runners
+  {:port-open (fn [{:keys [port-from]} facts]
+                (let [port (some #(source-port % facts) port-from)]
+                  {:ok? (boolean (and port (port-open? port)))
+                   :vars {"port" (if port (str port) "unknown")}}))})
+
+(defn run-check
+  "Runs a guard rule's check: {:ok? boolean :vars {placeholder value}}."
+  [rule facts]
+  (let [[k params] (first (:check rule))]
+    ((check-runners k) params facts)))
+
 (defn expand-path
   "~/.claude/ is the config dir (sandboxed runs have their own), ~/ is HOME,
   and a relative path is relative to the rule file's directory."
@@ -82,7 +137,8 @@
         triggers (as-list (:triggers m))]
     (when-not (modes mode) (invalid! (str "unknown mode: " (:mode m))))
     (when (empty? triggers) (invalid! "no triggers"))
-    (when (:check m) (invalid! "check is only allowed with mode guard"))
+    (when (and (:check m) (not= "guard" mode)) (invalid! "check is only allowed with mode guard"))
+    (when (and (= "guard" mode) (not (:check m))) (invalid! "mode guard needs a check"))
     {:id (or (some-> (:id m) str) (str/replace (str (fs/file-name file)) #"\.md\z" ""))
      :layer layer
      :file file
@@ -91,7 +147,8 @@
      :triggers (mapv parse-trigger triggers)
      :body body
      :inject-file (some-> (:inject-file m) (expand-path (assoc opts :dir dir)))
-     :inject-file-intro (some-> (:inject-file-intro m) str)}))
+     :inject-file-intro (some-> (:inject-file-intro m) str)
+     :check (some-> (:check m) parse-check)}))
 
 (defn load-dir
   "Every *.md directly in dir, sorted by id. An invalid file is reported on
