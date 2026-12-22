@@ -15,6 +15,7 @@ All notable changes to this project are documented here. The format follows [Kee
 - `guard` mode with named checks; the first is `port-open`. A rule file never runs commands.
 - Read trigger: a `content` trigger on Read matches the first 8 KB of the file, so a rule can reach the agent before its first edit.
 - Bundled `next-jdbc` rule, checked against the next.jdbc 1.4.72 docs.
+- A rule's `id` must be one plain name (letters, digits, `.`, `_`, `-`); other ids make the rule file invalid.
 
 ### Changed
 

@@ -60,7 +60,7 @@ sequenceDiagram
 
 ### Writing a rule
 
-A rule is one `.md` file. Its id is the file name without `.md`; its body is the text the agent receives.
+A rule is one `.md` file. Its id is the file name without `.md`, or `id:` in the frontmatter (letters, digits, `.`, `_`, `-`); its body is the text the agent receives.
 
 ```markdown
 ---

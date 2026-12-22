@@ -451,6 +451,31 @@
                        "next.jdbc"))
     (fs/delete-tree (fs/path project-dir "src"))))
 
+;; ---- final review fixes ----
+
+(deftest unsafe-rule-ids-are-skipped
+  (fs/delete-if-exists (fs/path (fs/parent state-dir) "escaped"))
+  (with-dirs
+    (fn [cfg proj]
+      (write-rule! (project-rules proj) "escape" (str/replace hello-rule "mode: context" "mode: context\nid: \"../../escaped\""))
+      (write-rule! (project-rules proj) "nested" (str/replace hello-rule "mode: context" "mode: context\nid: \"a/b\""))
+      (write-rule! (project-rules proj) "fine" (str/replace hello-rule "Hello rule" "Fine rule"))
+      (let [{:keys [exit ctx err]} (hook-in cfg proj (write-event "test-unsafe-ids" "/p/x.txt"))]
+        (is (zero? exit))
+        (is (= "Fine rule\n" (:additionalContext ctx)))
+        (is (str/includes? err "escape.md"))
+        (is (str/includes? err "nested.md"))
+        (is (not (fs/exists? (fs/path (fs/parent state-dir) "escaped"))))))))
+
+(deftest disable-accepts-scalar-and-keywords
+  (doseq [[i cfg-text] (map-indexed vector ["{:disable \"clojure-edit\"}" "{:disable [:clojure-edit]}"])]
+    (with-dirs
+      (fn [cfg proj]
+        (spit (str (fs/path cfg "jit-context.edn")) cfg-text)
+        (is (nil? (:ctx (hook-in cfg proj {:hook_event_name "PreToolUse" :session_id (str "test-disable-shape-" i) :cwd "/tmp"
+                                           :tool_name "Edit" :tool_input {:file_path "/p/a.clj" :new_string "x"}})))
+            cfg-text)))))
+
 (let [{:keys [fail error]} (run-tests 'test-jit-context)]
   (run! fs/delete-tree [state-dir config-dir project-dir])
   (System/exit (if (zero? (+ fail error)) 0 1)))

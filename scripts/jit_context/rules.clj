@@ -128,6 +128,13 @@
                (fs/absolute? p) (fs/path p)
                :else (fs/path dir p)))))
 
+(defn- safe-id
+  "The id names the rule's marker file, so it must be one plain path segment."
+  [id]
+  (if (and (re-matches #"[\w.-]+" id) (not (#{"." ".."} id)))
+    id
+    (invalid! (str "id must be letters, digits, '.', '_' or '-': " id))))
+
 (defn- check-project-paths!
   "A project rule may come from a cloned repository, so the files it names must
   stay inside the project."
@@ -157,7 +164,7 @@
     (when (empty? triggers) (invalid! "no triggers"))
     (when (and (:check m) (not= "guard" mode)) (invalid! "check is only allowed with mode guard"))
     (when (and (= "guard" mode) (not (:check m))) (invalid! "mode guard needs a check"))
-    (cond-> {:id (or (some-> (:id m) str) (str/replace (str (fs/file-name file)) #"\.md\z" ""))
+    (cond-> {:id (safe-id (or (some-> (:id m) str) (str/replace (str (fs/file-name file)) #"\.md\z" "")))
              :layer layer
              :file file
              :dir dir
@@ -199,7 +206,7 @@
 (defn- drop-disabled
   "Removes the rules in the given layers that the config disables."
   [rules {:keys [disable-bundled disable]} layers]
-  (let [ids (set (map str disable))]
+  (let [ids (set (map #(if (keyword? %) (name %) (str %)) (as-list disable)))]
     (remove (fn [{:keys [layer id]}]
               (and (layers layer)
                    (or (and disable-bundled (= :bundled layer)) (contains? ids id))))
