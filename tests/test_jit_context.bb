@@ -15,9 +15,19 @@
 ;; ~/.claude rules and settings never reach the suite.
 (def config-dir (str (fs/create-temp-dir {:prefix "jit-cfg"})))
 (def project-dir (str (fs/create-temp-dir {:prefix "jit-proj"})))
-(def bundled-dir (str (fs/path (fs/parent (fs/parent (fs/absolutize *file*))) "rules")))
+(def plugin-rules-dir (str (fs/path (fs/parent (fs/parent (fs/absolutize *file*))) "rules")))
+(def fixture-rules-dir (str (fs/path (fs/parent (fs/absolutize *file*)) "fixtures" "rules")))
 
-(def isolated-env {"JIT_CONTEXT_STATE_DIR" state-dir
+;; The engine tests run against the bundled rules plus fixture rules that are
+;; path-only and so live in Claude Code's own .claude/rules/ in real use.
+(def bundled-dir
+  (let [dir (str (fs/create-temp-dir {:prefix "jit-bundled"}))]
+    (fs/copy-tree plugin-rules-dir dir)
+    (fs/copy-tree fixture-rules-dir dir)
+    dir))
+
+(def isolated-env {"JIT_CONTEXT_DIR" bundled-dir
+                   "JIT_CONTEXT_STATE_DIR" state-dir
                    "JIT_CONTEXT_LOG" log-file
                    "CLAUDE_CONFIG_DIR" config-dir
                    "CLAUDE_PROJECT_DIR" project-dir})
@@ -128,11 +138,6 @@
              (select-keys (second new-lines) [:rules :mode])))
       (is (string? (:ts (first new-lines)))))))
 
-(deftest markdown-rule-points-at-bundled-lint-config
-  (let [out (pre "test-md-lint-config" "Write" {:file_path "/p/z.md" :content "# Z\n"})]
-    (is (not (str/includes? (:additionalContext out) "{{rules-dir}}")))
-    (is (str/includes? (:additionalContext out) "/rules/.markdownlint-cli2.jsonc"))))
-
 (deftest subagents-keep-their-own-record
   (testing "a subagent shares the session_id but has its own context"
     (is (some? (pre "test-subagent-record" "Edit" {:file_path "/p/a.clj" :new_string "x"})))
@@ -173,6 +178,7 @@
                                      :extra-env (merge {"JIT_CONTEXT_STATE_DIR" ""
                                                         "JIT_CONTEXT_LOG" ""
                                                         "CLAUDE_CONFIG_DIR" ""
+                                                        "JIT_CONTEXT_DIR" bundled-dir
                                                         "CLAUDE_PROJECT_DIR" (str (fs/create-temp-dir {:prefix "jit-proj"}))}
                                                        env)}
                                     "bb" hook)]
@@ -476,6 +482,13 @@
                                            :tool_name "Edit" :tool_input {:file_path "/p/a.clj" :new_string "x"}})))
             cfg-text)))))
 
+;; ---- what the plugin ships ----
+
+(deftest bundled-rules-are-only-what-native-rules-cannot-do
+  (is (= #{"brepl-guide" "decisions" "mermaid" "next-jdbc" "nrepl-down"}
+         (set (map #(str/replace (str (fs/file-name %)) #"\.md$" "") (fs/glob plugin-rules-dir "*.md")))))
+  (is (not (fs/exists? (fs/path plugin-rules-dir ".markdownlint-cli2.jsonc")))))
+
 (let [{:keys [fail error]} (run-tests 'test-jit-context)]
-  (run! fs/delete-tree [state-dir config-dir project-dir])
+  (run! fs/delete-tree [state-dir config-dir project-dir bundled-dir])
   (System/exit (if (zero? (+ fail error)) 0 1)))

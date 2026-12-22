@@ -267,7 +267,7 @@
 
 (defn render
   "The text to inject: the inject-file (with its intro) when it exists, else the
-  body; {{rules-dir}} and the given vars are filled in."
+  body, with the given vars filled in."
   [rule vars]
   (let [f (:inject-file rule)
         text (if (and f (fs/regular-file? f))
@@ -275,4 +275,4 @@
                (:body rule))]
     (reduce-kv (fn [s k v] (str/replace s (str "{{" k "}}") (str v)))
                text
-               (assoc vars "rules-dir" (:dir rule)))))
+               vars)))
