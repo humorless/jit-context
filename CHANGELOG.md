@@ -6,6 +6,16 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+## [0.3.1] - 2026-12-22
+
+### Added
+
+- README: a diagram of how Claude Code rules and jit-context each handle an agent's tool call.
+
+### Fixed
+
+- A rule regex that backtracks for a long time no longer stalls every tool call. Each match gets 100 ms; on timeout it counts as no match and stderr names the rule file. Plain nested quantifiers such as `(a+)+$` are fast in Java, but a backreference such as `(a*)*\1b` ran for more than 10 s before.
+
 ## [0.3.0] - 2026-12-22
 
 ### Changed

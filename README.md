@@ -2,6 +2,15 @@
 
 **Claude Code rules, extended.** Claude Code already has [rules](https://code.claude.com/docs/en/memory.md): Markdown files in `.claude/rules/` whose `paths` frontmatter makes Claude Code load them when the agent reads or writes a matching file. jit-context is a [Claude Code](https://code.claude.com) plugin that extends that idea to rules a path cannot express: rules that fire on what a file contains or on a shell command, rules that hold an action back until the agent has seen them, and rules that check a precondition first.
 
+```mermaid
+flowchart LR
+    A["Agent tool call<br>Read, Write, Edit, Bash"] --> CC["Claude Code rules<br>.claude/rules/ with paths<br>match: file path"]
+    A --> JC["jit-context hook<br>match: file path,<br>file content, shell command"]
+    CC --> C["Rule text in the<br>agent's context"]
+    JC -- "context" --> C
+    JC -- "deny-once, guard" --> D["Action held back,<br>rule text as the reason"]
+```
+
 ## Claude Code rules or jit-context?
 
 | You want a rule that | Use |
@@ -128,7 +137,7 @@ The closer layer wins: a rule with the same id replaces the farther one entirely
  :disable ["mermaid" "next-jdbc"]} ; drop these ids from the farther layers
 ```
 
-The project is `$CLAUDE_PROJECT_DIR` (set by Claude Code), else the tool call's working directory. Project rules may come from a repository you cloned, so their `inject-file` and `port-from` `file:` must point inside the project.
+The project is `$CLAUDE_PROJECT_DIR` (set by Claude Code), else the tool call's working directory. Project rules may come from a repository you cloned, so their `inject-file` and `port-from` `file:` must point inside the project. Every rule regex, in every layer, gets 100 ms per match: a pattern that backtracks longer, such as `(a*)*\1b`, counts as no match and is reported on stderr with its rule file.
 
 ### Bundled rules
 
