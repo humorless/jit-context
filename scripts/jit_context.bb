@@ -82,8 +82,9 @@
    :cwd cwd
    :project-dir (project-dir cwd)})
 
-(defn load-rules []
-  (rules/load-dir ctx-dir :bundled {:config-dir config-dir :home home}))
+(defn load-rules [project-dir]
+  (rules/load-rules {:bundled-dir ctx-dir :config-dir config-dir :home home
+                     :project-dir project-dir}))
 
 ;; ---- decisions ----
 
@@ -106,7 +107,7 @@
   unclaimed and it is tried again on the next call."
   [event dir]
   (let [f (facts event)
-        matched (filter #(rules/matches? % f) (load-rules))
+        matched (filter #(rules/matches? % f) (load-rules (:project-dir f)))
         failing (->> matched
                      (filter #(= :guard (:mode %)))
                      (keep (fn [rule]

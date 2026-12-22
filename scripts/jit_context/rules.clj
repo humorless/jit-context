@@ -3,6 +3,7 @@
   how. The body is the text injected into the agent's context."
   (:require [babashka.fs :as fs]
             [clj-yaml.core :as yaml]
+            [clojure.edn :as edn]
             [clojure.string :as str]))
 
 (def tool-names #{"Edit" "Write" "MultiEdit" "Bash" "Read"})
@@ -86,12 +87,16 @@
         parse (or (check-parsers k) (invalid! (str "unknown check: " (name k))))]
     {k (parse params)}))
 
-(defn- source-port [src {:keys [tool command cwd]}]
+(defn- inside? [path dir]
+  (boolean (and dir (.startsWith (fs/path (fs/canonicalize path)) (fs/path (fs/canonicalize dir))))))
+
+(defn- source-port [src {:keys [tool command cwd project-dir]} layer]
   (cond
     (:flag src) (when (and (= "Bash" tool) command)
                   (some-> (re-find (re-pattern (str "(?:" (:flag src) ")\\s+(\\d+)")) command) second parse-long))
     (:file src) (let [f (resolve-in cwd (:file src))]
-                  (when (fs/regular-file? f)
+                  (when (and (fs/regular-file? f)
+                             (or (not= :project layer) (inside? f project-dir)))
                     (try (parse-long (str/trim (slurp f))) (catch Exception _ nil))))
     :else (:value src)))
 
@@ -102,8 +107,8 @@
        (catch Exception _ false)))
 
 (def ^:private check-runners
-  {:port-open (fn [{:keys [port-from]} facts]
-                (let [port (some #(source-port % facts) port-from)]
+  {:port-open (fn [{:keys [port-from]} facts layer]
+                (let [port (some #(source-port % facts layer) port-from)]
                   {:ok? (boolean (and port (port-open? port)))
                    :vars {"port" (if port (str port) "unknown")}}))})
 
@@ -111,7 +116,7 @@
   "Runs a guard rule's check: {:ok? boolean :vars {placeholder value}}."
   [rule facts]
   (let [[k params] (first (:check rule))]
-    ((check-runners k) params facts)))
+    ((check-runners k) params facts (:layer rule))))
 
 (defn expand-path
   "~/.claude/ is the config dir (sandboxed runs have their own), ~/ is HOME,
@@ -123,9 +128,22 @@
                (fs/absolute? p) (fs/path p)
                :else (fs/path dir p)))))
 
+(defn- check-project-paths!
+  "A project rule may come from a cloned repository, so the files it names must
+  stay inside the project."
+  [{:keys [inject-file check]} project-dir]
+  (when (and inject-file (not (inside? inject-file project-dir)))
+    (invalid! (str "inject-file outside the project: " inject-file)))
+  (doseq [src (get-in check [:port-open :port-from])
+          :let [f (:file src)]
+          :when f]
+    (when (or (fs/absolute? f) (str/starts-with? f "~")
+              (some #{".."} (str/split f #"[/\\\\]")))
+      (invalid! (str "port-from file outside the project: " f)))))
+
 (defn parse-rule-file
   "Parses one rule file. Throws ex-info with :reason when it is invalid.
-  opts: {:config-dir s :home s}."
+  opts: {:config-dir s :home s :project-dir s}."
   [path layer opts]
   (let [file (str (fs/absolutize path))
         dir (str (fs/parent file))
@@ -139,16 +157,17 @@
     (when (empty? triggers) (invalid! "no triggers"))
     (when (and (:check m) (not= "guard" mode)) (invalid! "check is only allowed with mode guard"))
     (when (and (= "guard" mode) (not (:check m))) (invalid! "mode guard needs a check"))
-    {:id (or (some-> (:id m) str) (str/replace (str (fs/file-name file)) #"\.md\z" ""))
-     :layer layer
-     :file file
-     :dir dir
-     :mode (keyword mode)
-     :triggers (mapv parse-trigger triggers)
-     :body body
-     :inject-file (some-> (:inject-file m) (expand-path (assoc opts :dir dir)))
-     :inject-file-intro (some-> (:inject-file-intro m) str)
-     :check (some-> (:check m) parse-check)}))
+    (cond-> {:id (or (some-> (:id m) str) (str/replace (str (fs/file-name file)) #"\.md\z" ""))
+             :layer layer
+             :file file
+             :dir dir
+             :mode (keyword mode)
+             :triggers (mapv parse-trigger triggers)
+             :body body
+             :inject-file (some-> (:inject-file m) (expand-path (assoc opts :dir dir)))
+             :inject-file-intro (some-> (:inject-file-intro m) str)
+             :check (some-> (:check m) parse-check)}
+      (= :project layer) (doto (check-project-paths! (:project-dir opts))))))
 
 (defn load-dir
   "Every *.md directly in dir, sorted by id. An invalid file is reported on
@@ -165,6 +184,43 @@
                         (binding [*out* *err*]
                           (println (str "jit-context: skipped " f ": " (ex-message e))))
                         nil))))
+         (sort-by :id)
+         vec)))
+
+(defn- read-config [f]
+  (if-not (fs/regular-file? f)
+    {}
+    (try (let [m (edn/read-string (slurp (str f)))]
+           (if (map? m) m (throw (ex-info "not a map" {}))))
+         (catch Exception e
+           (binding [*out* *err*] (println (str "jit-context: ignored " f ": " (ex-message e))))
+           {}))))
+
+(defn- drop-disabled
+  "Removes the rules in the given layers that the config disables."
+  [rules {:keys [disable-bundled disable]} layers]
+  (let [ids (set (map str disable))]
+    (remove (fn [{:keys [layer id]}]
+              (and (layers layer)
+                   (or (and disable-bundled (= :bundled layer)) (contains? ids id))))
+            rules)))
+
+(defn load-rules
+  "Bundled, then user, then project rules; the closer layer wins. A layer's
+  config file disables rules of the farther layers."
+  [{:keys [bundled-dir config-dir project-dir] :as opts}]
+  (let [bundled (load-dir bundled-dir :bundled opts)
+        user (load-dir (str (fs/path config-dir "jit-rules")) :user opts)
+        project (when project-dir
+                  (load-dir (str (fs/path project-dir ".claude" "jit-rules")) :project opts))
+        user-cfg (read-config (fs/path config-dir "jit-context.edn"))
+        project-cfg (if project-dir (read-config (fs/path project-dir ".claude" "jit-context.edn")) {})
+        farther (-> (concat bundled user)
+                    (drop-disabled user-cfg #{:bundled})
+                    (drop-disabled project-cfg #{:bundled :user}))]
+    (->> (concat farther project)
+         (reduce (fn [by-id rule] (assoc by-id (:id rule) rule)) {})
+         vals
          (sort-by :id)
          vec)))
 

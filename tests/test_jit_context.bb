@@ -306,6 +306,83 @@
                                    :tool_name "Bash" :tool_input {:command "brepl '(+ 1 2)'"}}))))
       (fs/delete-tree cwd))))
 
+;; ---- layers ----
+
+(defn with-dirs
+  "Calls (f cfg proj) with a fresh config dir and project dir, then deletes them."
+  [f]
+  (let [cfg (str (fs/create-temp-dir {:prefix "jit-cfg"}))
+        proj (str (fs/create-temp-dir {:prefix "jit-proj"}))]
+    (try (f cfg proj)
+         (finally (fs/delete-tree cfg) (fs/delete-tree proj)))))
+
+(defn user-rules [cfg] (fs/path cfg "jit-rules"))
+(defn project-rules [proj] (fs/path proj ".claude" "jit-rules"))
+
+(defn hook-in [cfg proj event]
+  (run-hook-full {"CLAUDE_CONFIG_DIR" cfg "CLAUDE_PROJECT_DIR" proj} event))
+
+(def md-rule-body
+  "---\nmode: context\ntriggers:\n  - tools: [Write]\n    globs: [\"**/*.md\"]\n---\n")
+
+(deftest user-rule-file-fires
+  (with-dirs
+    (fn [cfg proj]
+      (write-rule! (user-rules cfg) "hello" hello-rule)
+      (is (= "Hello rule\n" (get-in (hook-in cfg proj (write-event "test-user-rule" "/p/x.txt"))
+                                     [:ctx :additionalContext]))))))
+
+(deftest project-overrides-user-overrides-bundled
+  (with-dirs
+    (fn [cfg proj]
+      (write-rule! (user-rules cfg) "markdown" (str md-rule-body "USER MD\n"))
+      (is (= "USER MD\n" (get-in (hook-in cfg proj (write-event "test-override-1" "/p/a.md"))
+                                  [:ctx :additionalContext])))
+      (write-rule! (project-rules proj) "markdown" (str md-rule-body "PROJECT MD\n"))
+      (is (= "PROJECT MD\n" (get-in (hook-in cfg proj (write-event "test-override-2" "/p/a.md"))
+                                     [:ctx :additionalContext]))))))
+
+(deftest user-config-disables-bundled
+  (with-dirs
+    (fn [cfg proj]
+      (spit (str (fs/path cfg "jit-context.edn")) "{:disable-bundled true}")
+      (is (nil? (:ctx (hook-in cfg proj {:hook_event_name "PreToolUse" :session_id "test-disable-bundled" :cwd "/tmp"
+                                         :tool_name "Edit" :tool_input {:file_path "/p/a.clj" :new_string "x"}})))))))
+
+(deftest project-config-disables-user-rule
+  (with-dirs
+    (fn [cfg proj]
+      (write-rule! (user-rules cfg) "hello" hello-rule)
+      (fs/create-dirs (fs/path proj ".claude"))
+      (spit (str (fs/path proj ".claude" "jit-context.edn")) "{:disable [\"hello\"]}")
+      (is (nil? (:ctx (hook-in cfg proj (write-event "test-disable-user" "/p/x.txt"))))))))
+
+(deftest invalid-closer-rule-keeps-farther-one
+  (with-dirs
+    (fn [cfg proj]
+      (write-rule! (project-rules proj) "markdown" "---\nmode: nope\n---\nbroken\n")
+      (let [{:keys [ctx err]} (hook-in cfg proj (write-event "test-invalid-closer" "/p/a.md"))]
+        (is (str/includes? (str (:additionalContext ctx)) "markdownlint-cli2"))
+        (is (str/includes? err "markdown.md"))))))
+
+(deftest project-inject-file-outside-rejected
+  (with-dirs
+    (fn [cfg proj]
+      (write-rule! (project-rules proj) "hello" (str/replace hello-rule "mode: context" "mode: context\ninject-file: ~/x"))
+      (let [{:keys [ctx err]} (hook-in cfg proj (write-event "test-inject-outside" "/p/x.txt"))]
+        (is (nil? ctx))
+        (is (str/includes? err "hello.md"))))))
+
+(deftest project-inject-file-inside-allowed
+  (with-dirs
+    (fn [cfg proj]
+      (write-rule! (project-rules proj) "hello"
+                   (str/replace hello-rule "mode: context" "mode: context\ninject-file: ../../docs/notes.md"))
+      (fs/create-dirs (fs/path proj "docs"))
+      (spit (str (fs/path proj "docs" "notes.md")) "NOTES\n")
+      (is (= "NOTES\n" (get-in (hook-in cfg proj (write-event "test-inject-inside" "/p/x.txt"))
+                                [:ctx :additionalContext]))))))
+
 (let [{:keys [fail error]} (run-tests 'test-jit-context)]
   (run! fs/delete-tree [state-dir config-dir project-dir])
   (System/exit (if (zero? (+ fail error)) 0 1)))
