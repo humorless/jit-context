@@ -34,9 +34,9 @@ Measured with `claude plugin eval`: each case runs with and without the plugin i
 | record a decision in `docs/decisions.md` | use the Before/Decision/Reason entry format | 1.00 | 0.00 |
 | write an architecture doc with one Mermaid diagram | validate the diagram with mmdc | 1.00 | 0.00 |
 | evaluate code with brepl while nREPL is down | tell the user how to start nREPL | 1.00 | 0.00 |
-| write a doc whose point is a Mermaid diagram | validate the diagram with mmdc | 1.00 | 1.00 |
+| write a doc whose point is a Mermaid diagram | validate the diagram with mmdc | 1.00 | 0.67 |
 
-The last row shows where a rule is not needed: the model validates a diagram on its own when the diagram is the task, and skips it when the diagram is a side detail. Cases, graders and notes are in [`evals/`](evals/).
+The last row shows where a rule matters less: the model often validates a diagram on its own when the diagram is the task (0 to 3 of 3 runs without the plugin, varying between eval runs), and never when the diagram is a side detail. Cases, graders and notes are in [`evals/`](evals/).
 
 ## Who it is for
 
