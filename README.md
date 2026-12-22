@@ -149,7 +149,21 @@ The project is `$CLAUDE_PROJECT_DIR` (set by Claude Code), else the tool call's 
 | `decisions` | editing `docs/decisions.md` (entry format) | deny-once |
 | `next-jdbc` | reading or editing a Clojure file that mentions `next.jdbc` or `clojure.java.jdbc` | context |
 
-The rules live in [`rules/`](rules/).
+The rules live in [`rules/`](rules/). They are the author's own and are on as soon as the plugin is installed.
+
+### Turning off bundled rules
+
+Create `~/.claude/jit-context.edn` to turn them off in every project, or `<project>/.claude/jit-context.edn` for one project:
+
+```clojure
+{:disable-bundled true}               ; turn off every bundled rule
+```
+
+```clojure
+{:disable ["decisions" "nrepl-down"]} ; turn off only these, by id (the file name without .md)
+```
+
+The file is read on every tool call, so the change applies at once, with no restart. To change a bundled rule instead of dropping it, put a rule with the same id in `~/.claude/jit-rules/` or `<project>/.claude/jit-rules/`; it replaces the bundled one.
 
 ## Install
 
