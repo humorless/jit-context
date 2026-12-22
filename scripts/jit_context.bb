@@ -74,13 +74,36 @@
 
 (defn project-dir [cwd] (or (env "CLAUDE_PROJECT_DIR") cwd))
 
-(defn facts [{:keys [tool_name tool_input cwd]}]
-  {:tool tool_name
-   :path (:file_path tool_input)
-   :text (written-text tool_input)
-   :command (:command tool_input)
-   :cwd cwd
-   :project-dir (project-dir cwd)})
+(def head-bytes 8192)
+
+(defn read-head
+  "The first 8 KB of a file as UTF-8, or nil when it cannot be read. Libraries
+  are declared at the top of a file, so the head is enough and costs the same
+  for any file size. A character cut at the boundary decodes as U+FFFD."
+  [path]
+  (try
+    (when (and path (fs/regular-file? path))
+      (with-open [in (java.io.FileInputStream. (str path))]
+        (String. (.readNBytes in head-bytes) "UTF-8")))
+    (catch Exception _ nil)))
+
+(defn reads-content?
+  "True when some rule matches Read calls by content, so the file is worth reading."
+  [loaded]
+  (boolean (some (fn [t] (and (contains? (:tools t) "Read") (:content t)))
+                 (mapcat :triggers loaded))))
+
+(defn facts
+  ([event] (facts event nil))
+  ([{:keys [tool_name tool_input cwd]} loaded]
+   {:tool tool_name
+    :path (:file_path tool_input)
+    :text (if (= "Read" tool_name)
+            (when (reads-content? loaded) (read-head (:file_path tool_input)))
+            (written-text tool_input))
+    :command (:command tool_input)
+    :cwd cwd
+    :project-dir (project-dir cwd)}))
 
 (defn load-rules [project-dir]
   (rules/load-rules {:bundled-dir ctx-dir :config-dir config-dir :home home
@@ -106,8 +129,9 @@
   built before any marker is created, so a failure there leaves the rule
   unclaimed and it is tried again on the next call."
   [event dir]
-  (let [f (facts event)
-        matched (filter #(rules/matches? % f) (load-rules (:project-dir f)))
+  (let [loaded (load-rules (project-dir (:cwd event)))
+        f (facts event loaded)
+        matched (filter #(rules/matches? % f) loaded)
         failing (->> matched
                      (filter #(= :guard (:mode %)))
                      (keep (fn [rule]

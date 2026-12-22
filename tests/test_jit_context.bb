@@ -383,6 +383,59 @@
       (is (= "NOTES\n" (get-in (hook-in cfg proj (write-event "test-inject-inside" "/p/x.txt"))
                                 [:ctx :additionalContext]))))))
 
+;; ---- Read trigger ----
+
+(def jdbc-read-rule
+  "---\nmode: context\ntriggers:\n  - tools: [Read]\n    content: 'next\\.jdbc'\n---\nJDBC DOCS\n")
+
+(defn read-event [sid path]
+  {:hook_event_name "PreToolUse" :session_id sid :cwd "/tmp"
+   :tool_name "Read" :tool_input {:file_path (str path)}})
+
+(deftest read-fires-on-head-match
+  (with-dirs
+    (fn [cfg proj]
+      (write-rule! (project-rules proj) "jdbc" jdbc-read-rule)
+      (let [f (fs/path proj "src" "a.clj")]
+        (fs/create-dirs (fs/parent f))
+        (spit (str f) "(ns a (:require [next.jdbc :as jdbc]))\n")
+        (is (= "JDBC DOCS\n" (get-in (hook-in cfg proj (read-event "test-read-head" f))
+                                      [:ctx :additionalContext])))))))
+
+(deftest read-ignores-match-after-8k
+  (with-dirs
+    (fn [cfg proj]
+      (write-rule! (project-rules proj) "jdbc" jdbc-read-rule)
+      (let [f (fs/path proj "a.clj")]
+        (spit (str f) (str (apply str (repeat 9000 ";")) "\n(require '[next.jdbc])\n"))
+        (is (nil? (:ctx (hook-in cfg proj (read-event "test-read-after-8k" f)))))))))
+
+(deftest read-odd-files-stay-quiet
+  (with-dirs
+    (fn [cfg proj]
+      (write-rule! (project-rules proj) "jdbc" jdbc-read-rule)
+      (let [binary (fs/path proj "blob.bin")
+            boundary (fs/path proj "cut.clj")]
+        (with-open [out (java.io.FileOutputStream. (str binary))]
+          (.write out (byte-array (map unchecked-byte (range 256)))))
+        ;; a 3-byte character starting at byte 8191 is cut by the 8 KB head
+        (spit (str boundary) (str (apply str (repeat 8191 "a")) "決 next.jdbc"))
+        (doseq [[i path] (map-indexed vector [(fs/path proj "missing.clj") (fs/path proj "src") binary boundary])]
+          (fs/create-dirs (fs/path proj "src"))
+          (let [{:keys [exit err ctx]} (hook-in cfg proj (read-event (str "test-read-odd-" i) path))]
+            (is (zero? exit))
+            (is (str/blank? err) (str path))
+            (is (nil? ctx) (str path))))))))
+
+;; Regression pin: glob-only Read triggers need no file content.
+(deftest read-glob-only-rule-fires-without-head
+  (with-dirs
+    (fn [cfg proj]
+      (write-rule! (project-rules proj) "sql"
+                   "---\nmode: context\ntriggers:\n  - tools: [Read]\n    globs: ['**/*.sql']\n---\nSQL RULE\n")
+      (is (= "SQL RULE\n" (get-in (hook-in cfg proj (read-event "test-read-glob" "/p/missing.sql"))
+                                   [:ctx :additionalContext]))))))
+
 (let [{:keys [fail error]} (run-tests 'test-jit-context)]
   (run! fs/delete-tree [state-dir config-dir project-dir])
   (System/exit (if (zero? (+ fail error)) 0 1)))
