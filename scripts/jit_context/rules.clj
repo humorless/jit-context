@@ -1,0 +1,158 @@
+(ns jit-context.rules
+  "Rule files: Markdown with YAML frontmatter that states when a rule fires and
+  how. The body is the text injected into the agent's context."
+  (:require [babashka.fs :as fs]
+            [clj-yaml.core :as yaml]
+            [clojure.string :as str]))
+
+(def tool-names #{"Edit" "Write" "MultiEdit" "Bash" "Read"})
+(def modes #{"context" "deny-once"})
+
+(def ^:private bom (str (char 0xFEFF)))
+
+(defn- normalize
+  "Drops a leading BOM and turns CRLF into LF, so files saved on Windows parse."
+  [s]
+  (-> (if (str/starts-with? s bom) (subs s 1) s)
+      (str/replace "\r\n" "\n")))
+
+(defn split-frontmatter
+  "Returns [frontmatter body] when s starts with a --- block, else nil."
+  [s]
+  (when-let [[_ fm body] (re-find #"(?s)\A---\n(.*?)\n---(?:\n|\z)(.*)" (normalize s))]
+    [fm body]))
+
+(defn strip-frontmatter [s]
+  (or (second (split-frontmatter s)) (normalize s)))
+
+(defn- invalid! [reason]
+  (throw (ex-info reason {:reason reason})))
+
+(defn- as-list [x]
+  (cond (nil? x) []
+        (sequential? x) (vec x)
+        :else [x]))
+
+(defn- regex [s field]
+  (when (some? s)
+    (try (re-pattern (str s))
+         (catch Exception e (invalid! (str "bad regex in " field ": " (ex-message e)))))))
+
+(defn- path-matcher [glob]
+  (.getPathMatcher (java.nio.file.FileSystems/getDefault) (str "glob:" glob)))
+
+(defn- parse-glob [g]
+  (let [g (str/lower-case (str g))]
+    (try (path-matcher g) g
+         (catch Exception e (invalid! (str "bad glob " g ": " (ex-message e)))))))
+
+(defn- parse-trigger [t]
+  (when-not (map? t) (invalid! "each trigger must be a map"))
+  (let [tools (mapv str (as-list (:tools t)))]
+    (when (empty? tools) (invalid! "a trigger has no tools"))
+    (doseq [tool tools]
+      (when-not (tool-names tool) (invalid! (str "unknown tool: " tool))))
+    {:tools (set tools)
+     :globs (mapv parse-glob (as-list (:globs t)))
+     :content (regex (:content t) "content")
+     :command (regex (:command t) "command")
+     :command-not (regex (:command-not t) "command-not")}))
+
+(defn expand-path
+  "~/.claude/ is the config dir (sandboxed runs have their own), ~/ is HOME,
+  and a relative path is relative to the rule file's directory."
+  [p {:keys [config-dir home dir]}]
+  (let [p (str p)]
+    (str (cond (str/starts-with? p "~/.claude/") (fs/path config-dir (subs p 10))
+               (str/starts-with? p "~/") (fs/path home (subs p 2))
+               (fs/absolute? p) (fs/path p)
+               :else (fs/path dir p)))))
+
+(defn parse-rule-file
+  "Parses one rule file. Throws ex-info with :reason when it is invalid.
+  opts: {:config-dir s :home s}."
+  [path layer opts]
+  (let [file (str (fs/absolutize path))
+        dir (str (fs/parent file))
+        [fm body] (or (split-frontmatter (slurp file)) (invalid! "no frontmatter"))
+        m (try (yaml/parse-string fm)
+               (catch Exception e (invalid! (str "bad YAML: " (ex-message e)))))
+        _ (when-not (map? m) (invalid! "frontmatter is not a map"))
+        mode (some-> (:mode m) name)
+        triggers (as-list (:triggers m))]
+    (when-not (modes mode) (invalid! (str "unknown mode: " (:mode m))))
+    (when (empty? triggers) (invalid! "no triggers"))
+    (when (:check m) (invalid! "check is only allowed with mode guard"))
+    {:id (or (some-> (:id m) str) (str/replace (str (fs/file-name file)) #"\.md\z" ""))
+     :layer layer
+     :file file
+     :dir dir
+     :mode (keyword mode)
+     :triggers (mapv parse-trigger triggers)
+     :body body
+     :inject-file (some-> (:inject-file m) (expand-path (assoc opts :dir dir)))
+     :inject-file-intro (some-> (:inject-file-intro m) str)}))
+
+(defn load-dir
+  "Every *.md directly in dir, sorted by id. An invalid file is reported on
+  stderr and left out; a missing dir has no rules."
+  [dir layer opts]
+  (if-not (and dir (fs/directory? dir))
+    []
+    (->> (fs/glob dir "*.md")
+         (map str)
+         sort
+         (keep (fn [f]
+                 (try (parse-rule-file f layer opts)
+                      (catch Exception e
+                        (binding [*out* *err*]
+                          (println (str "jit-context: skipped " f ": " (ex-message e))))
+                        nil))))
+         (sort-by :id)
+         vec)))
+
+;; ---- matching ----
+
+(defn- candidate-path
+  "Path relative to the project when the file is inside it, else absolute; lower-cased."
+  [path project-dir]
+  (let [abs (fs/absolutize path)
+        proj (some-> project-dir fs/absolutize)]
+    (str/lower-case
+     (str (if (and proj (.startsWith abs proj)) (fs/relativize proj abs) abs)))))
+
+(defn- glob-match?
+  "Java glob, plus: a leading **/ also matches zero directories."
+  [glob candidate]
+  (let [m #(.matches (path-matcher %) (fs/path candidate))]
+    (or (m glob)
+        (and (str/starts-with? glob "**/") (m (subs glob 3))))))
+
+(defn- found? [re s] (boolean (and s (re-find re s))))
+
+(defn- trigger-matches? [t {:keys [tool path text command project-dir]}]
+  (and (contains? (:tools t) tool)
+       (or (empty? (:globs t))
+           (boolean (and path
+                         (let [c (candidate-path path project-dir)]
+                           (some #(glob-match? % c) (:globs t))))))
+       (or (nil? (:content t)) (found? (:content t) text))
+       (or (nil? (:command t)) (found? (:command t) command))
+       (or (nil? (:command-not t)) (not (found? (:command-not t) command)))))
+
+(defn matches?
+  "True when any of the rule's triggers matches the tool call's facts."
+  [rule facts]
+  (boolean (some #(trigger-matches? % facts) (:triggers rule))))
+
+(defn render
+  "The text to inject: the inject-file (with its intro) when it exists, else the
+  body; {{rules-dir}} and the given vars are filled in."
+  [rule vars]
+  (let [f (:inject-file rule)
+        text (if (and f (fs/regular-file? f))
+               (str (:inject-file-intro rule) (strip-frontmatter (slurp f)))
+               (:body rule))]
+    (reduce-kv (fn [s k v] (str/replace s (str "{{" k "}}") (str v)))
+               text
+               (assoc vars "rules-dir" (:dir rule)))))

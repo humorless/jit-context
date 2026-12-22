@@ -1,3 +1,9 @@
+---
+mode: context
+triggers:
+  - tools: [Edit, Write, MultiEdit]
+    globs: ["**/*.clj", "**/*.cljc", "**/*.cljs", "**/*.bb"]
+---
 # Clojure conventions (injected on your first Clojure edit this session)
 
 - Verify in the REPL instead of guessing: evaluate with `brepl` (heredoc pattern) against the nREPL in `.nrepl-port` (default 1667). Start nREPL before running or verifying code; reading code or editing docs does not need it.

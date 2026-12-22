@@ -1,3 +1,9 @@
+---
+mode: deny-once
+triggers:
+  - tools: [Edit, Write, MultiEdit]
+    globs: ["**/docs/decisions.md"]
+---
 # Before writing docs/decisions.md (this edit was held back once so you see this first; retry it after reading)
 
 - If the file already exists, read it first and match its existing entry format (a project's own CLAUDE.md may define it).

@@ -133,14 +133,6 @@
     (is (not (str/includes? (:additionalContext out) "{{rules-dir}}")))
     (is (str/includes? (:additionalContext out) "/rules/.markdownlint-cli2.jsonc"))))
 
-(deftest brepl-falls-back-when-skill-missing
-  (with-open [server (java.net.ServerSocket. 0)]
-    (let [out (run-hook-env {"JIT_CONTEXT_BREPL_SKILL" "/nonexistent/SKILL.md"}
-                            {:hook_event_name "PreToolUse" :session_id "test-brepl-fallback" :cwd "/tmp"
-                             :tool_name "Bash"
-                             :tool_input {:command (str "brepl -p " (.getLocalPort server) " '(inc 1)'")}})]
-      (is (str/includes? (:additionalContext out) "heredoc pattern")))))
-
 (deftest subagents-keep-their-own-record
   (testing "a subagent shares the session_id but has its own context"
     (is (some? (pre "test-subagent-record" "Edit" {:file_path "/p/a.clj" :new_string "x"})))
@@ -209,6 +201,87 @@
   (let [{:keys [exit out]} (p/shell {:in "not json" :out :string :err :string :continue true} "bb" hook)]
     (is (zero? exit))
     (is (str/blank? out))))
+
+;; ---- rule files as data ----
+
+(defn run-hook-full
+  "Runs the hook and returns {:exit :ctx :err}, ctx being the parsed hookSpecificOutput."
+  [env event]
+  (let [{:keys [out err exit]} (p/shell {:in (json/generate-string event)
+                                         :out :string :err :string :continue true
+                                         :extra-env (merge isolated-env env)}
+                                        "bb" hook)]
+    {:exit exit
+     :err err
+     :ctx (when-not (str/blank? out) (:hookSpecificOutput (json/parse-string out true)))}))
+
+(defn write-event [sid path]
+  {:hook_event_name "PreToolUse" :session_id sid :cwd "/tmp"
+   :tool_name "Write" :tool_input {:file_path path :content "x"}})
+
+(def hello-rule
+  "---\nmode: context\ntriggers:\n  - tools: [Write]\n    globs: [\"**/*.txt\"]\n---\nHello rule\n")
+
+(deftest fixture-rule-file-fires
+  (let [dir (bundled-copy)]
+    (write-rule! dir "hello" hello-rule)
+    (is (= "Hello rule\n"
+           (:additionalContext (run-hook-env {"JIT_CONTEXT_DIR" dir}
+                                             (write-event "test-fixture-rule" "/p/x.txt")))))))
+
+(deftest crlf-and-bom-frontmatter-parse
+  (let [dir (bundled-copy)]
+    (write-rule! dir "hello" (str (char 0xFEFF) (str/replace hello-rule "\n" "\r\n")))
+    (is (str/includes? (str (:additionalContext (run-hook-env {"JIT_CONTEXT_DIR" dir}
+                                                              (write-event "test-crlf-bom" "/p/x.txt"))))
+                       "Hello rule"))))
+
+(deftest scalar-tools-accepted
+  (let [dir (bundled-copy)]
+    (write-rule! dir "hello" (str/replace hello-rule "[Write]" "Write"))
+    (is (str/includes? (str (:additionalContext (run-hook-env {"JIT_CONTEXT_DIR" dir}
+                                                              (write-event "test-scalar-tools" "/p/x.txt"))))
+                       "Hello rule"))))
+
+(deftest invalid-rule-skipped-others-fire
+  (let [dir (bundled-copy)]
+    (write-rule! dir "bad" (str/replace hello-rule "mode: context" "mode: nope"))
+    (let [{:keys [exit ctx err]} (run-hook-full {"JIT_CONTEXT_DIR" dir}
+                                                {:hook_event_name "PreToolUse" :session_id "test-invalid-rule" :cwd "/tmp"
+                                                 :tool_name "Edit" :tool_input {:file_path "/p/a.clj" :new_string "x"}})]
+      (is (zero? exit))
+      (is (str/includes? (str (:additionalContext ctx)) "Clojure conventions"))
+      (is (str/includes? err "bad.md")))))
+
+;; Regression pins for the glob and inject-file rewrites: they pass on 0.1.5 too.
+(deftest glob-matches-root-level-and-spaces
+  (is (str/includes? (str (:additionalContext (pre "test-glob-root" "Edit"
+                                                   {:file_path (str (fs/path project-dir "foo.clj")) :new_string "x"})))
+                     "Clojure conventions"))
+  (is (str/includes? (str (:additionalContext (pre "test-glob-spaces" "Write"
+                                                   {:file_path "/p/my docs/決定.md" :content "# x\n"})))
+                     "markdownlint-cli2")))
+
+(defn brepl-event [sid port]
+  {:hook_event_name "PreToolUse" :session_id sid :cwd "/tmp"
+   :tool_name "Bash" :tool_input {:command (str "brepl -p " port " '(inc 1)'")}})
+
+(deftest inject-file-falls-back-to-body
+  (with-open [server (java.net.ServerSocket. 0)]
+    (is (str/includes? (str (:additionalContext (run-hook (brepl-event "test-inject-fallback" (.getLocalPort server)))))
+                       "heredoc pattern"))))
+
+(deftest inject-file-used-when-present
+  (with-open [server (java.net.ServerSocket. 0)]
+    (let [cfg (str (fs/create-temp-dir {:prefix "jit-cfg"}))
+          skill (fs/path cfg "skills" "brepl" "SKILL.md")]
+      (fs/create-dirs (fs/parent skill))
+      (spit (str skill) "---\nname: brepl\n---\nSKILL BODY\n")
+      (let [ctx (:additionalContext (run-hook-env {"CLAUDE_CONFIG_DIR" cfg}
+                                                  (brepl-event "test-inject-present" (.getLocalPort server))))]
+        (is (str/starts-with? ctx "brepl usage guide (the brepl skill, injected on your first brepl call this session):\n\nSKILL BODY"))
+        (is (not (str/includes? ctx "name: brepl"))))
+      (fs/delete-tree cfg))))
 
 (let [{:keys [fail error]} (run-tests 'test-jit-context)]
   (run! fs/delete-tree [state-dir config-dir project-dir])

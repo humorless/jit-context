@@ -15,9 +15,15 @@
 ;; {{rules-dir}} in that text is replaced with the actual path.
 ;; Any exception lets the call through: a broken hook must never block work.
 (ns jit-context
-  (:require [babashka.fs :as fs]
+  (:require [babashka.classpath :as cp]
+            [babashka.fs :as fs]
             [cheshire.core :as json]
             [clojure.string :as str]))
+
+;; The plugin runs `bb <this file>` from the project directory, with no bb.edn,
+;; so the rules namespace is found relative to this file.
+(cp/add-classpath (str (fs/parent (fs/absolutize *file*))))
+(require '[jit-context.rules :as rules])
 
 (defn env [k] (let [v (System/getenv k)] (when-not (str/blank? v) v)))
 
@@ -36,16 +42,6 @@
 (defn snippet [file-name]
   (str/replace (slurp (str (fs/path ctx-dir file-name))) "{{rules-dir}}" ctx-dir))
 
-(defn strip-frontmatter [s] (str/replace s #"(?s)\A---\n.*?\n---\n" ""))
-
-(def brepl-skill (or (env "JIT_CONTEXT_BREPL_SKILL")
-                     (str (fs/path config-dir "skills" "brepl" "SKILL.md"))))
-
-(defn brepl-guide []
-  (if (fs/exists? brepl-skill)
-    (str "brepl usage guide (the brepl skill, injected on your first brepl call this session):\n\n"
-         (strip-frontmatter (slurp brepl-skill)))
-    (snippet "brepl-fallback.md")))
 
 ;; ---- state ----
 
@@ -74,10 +70,6 @@
 
 ;; ---- facts about the tool call ----
 
-(def fence (apply str (repeat 3 (char 96))))
-
-(defn ext [path] (some-> path fs/extension str/lower-case))
-
 (defn written-text [input]
   (str (:content input) (:new_string input)
        (str/join (map :new_string (:edits input)))))
@@ -102,35 +94,20 @@
          true)
        (catch Exception _ false)))
 
+(def home (or (env "HOME") (System/getProperty "user.home")))
+
+(defn project-dir [cwd] (or (env "CLAUDE_PROJECT_DIR") cwd))
+
 (defn facts [{:keys [tool_name tool_input cwd]}]
   {:tool tool_name
    :path (:file_path tool_input)
    :text (written-text tool_input)
    :command (:command tool_input)
-   :cwd cwd})
+   :cwd cwd
+   :project-dir (project-dir cwd)})
 
-;; ---- rules ----
-
-(def edit-tools #{"Edit" "Write" "MultiEdit"})
-
-(def rules
-  [{:id :clojure-edit :mode :context :tools edit-tools
-    :when (fn [{:keys [path]}] (contains? #{"clj" "cljc" "cljs" "bb"} (ext path)))
-    :inject #(snippet "clojure-edit.md")}
-   {:id :decisions :mode :deny-once :tools edit-tools
-    :when (fn [{:keys [path]}] (and path (str/ends-with? path "/docs/decisions.md")))
-    :inject #(snippet "decisions.md")}
-   {:id :markdown :mode :context :tools edit-tools
-    :when (fn [{:keys [path]}] (= "md" (ext path)))
-    :inject #(snippet "markdown.md")}
-   {:id :mermaid :mode :context :tools edit-tools
-    :when (fn [{:keys [path text]}]
-            (and (contains? #{"md" "mmd"} (ext path))
-                 (or (= "mmd" (ext path)) (str/includes? text (str fence "mermaid")))))
-    :inject #(snippet "mermaid.md")}
-   {:id :brepl-guide :mode :context :tools #{"Bash"}
-    :when (fn [{:keys [command]}] (needs-repl? command))
-    :inject brepl-guide}])
+(defn load-rules []
+  (rules/load-dir ctx-dir :bundled {:config-dir config-dir :home home}))
 
 ;; ---- decisions ----
 
@@ -151,16 +128,15 @@
   (let [f (facts event)]
     (if (and (= "Bash" (:tool f)) (needs-repl? (:command f))
              (not (port-open? (nrepl-port (:command f) (:cwd f)))))
-      {:out (deny (str/replace (snippet "nrepl-start.md") "{{port}}"
+      {:out (deny (str/replace (snippet "nrepl-start.txt") "{{port}}"
                                (str (nrepl-port (:command f) (:cwd f)))))
        :fired [:nrepl-down] :mode :deny}
-      (let [hits (->> rules
-                      (filter #(contains? (:tools %) (:tool f)))
-                      (remove #(injected? dir (:id %)))
-                      (filter #((:when %) f)))
+      (let [hits (->> (load-rules)
+                      (filter #(rules/matches? % f))
+                      (remove #(injected? dir (:id %))))
             denies (filter #(= :deny-once (:mode %)) hits)
             ;; deny-once rules go first; context rules wait for the retry
-            candidates (mapv #(assoc % :text ((:inject %))) (if (seq denies) denies hits))
+            candidates (mapv #(assoc % :text (rules/render % {})) (if (seq denies) denies hits))
             fired (filterv #(claim! dir (:id %)) candidates)
             text (str/join "\n---\n\n" (map :text fired))]
         (cond
