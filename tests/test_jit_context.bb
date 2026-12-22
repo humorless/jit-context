@@ -11,6 +11,29 @@
 (def hook (str (fs/path (fs/parent (fs/parent (fs/absolutize *file*))) "scripts" "jit_context.bb")))
 (def state-dir (str (fs/create-temp-dir {:prefix "jit-test"})))
 (def log-file (str (fs/path state-dir "log" "jit-context.jsonl")))
+;; Every run gets its own config and project dirs, so the developer's own
+;; ~/.claude rules and settings never reach the suite.
+(def config-dir (str (fs/create-temp-dir {:prefix "jit-cfg"})))
+(def project-dir (str (fs/create-temp-dir {:prefix "jit-proj"})))
+(def bundled-dir (str (fs/path (fs/parent (fs/parent (fs/absolutize *file*))) "rules")))
+
+(def isolated-env {"JIT_CONTEXT_STATE_DIR" state-dir
+                   "JIT_CONTEXT_LOG" log-file
+                   "CLAUDE_CONFIG_DIR" config-dir
+                   "CLAUDE_PROJECT_DIR" project-dir})
+
+(defn write-rule!
+  "Writes <dir>/<name>.md, creating dir."
+  [dir rule-name content]
+  (fs/create-dirs dir)
+  (spit (str (fs/path dir (str rule-name ".md"))) content))
+
+(defn bundled-copy
+  "A temp copy of the bundled rules dir, for fixture rules passed as JIT_CONTEXT_DIR."
+  []
+  (let [dir (str (fs/create-temp-dir {:prefix "jit-rules"}))]
+    (fs/copy-tree bundled-dir dir)
+    dir))
 
 (defn log-lines []
   (if (fs/exists? log-file)
@@ -20,9 +43,7 @@
 (defn run-hook-env [env event]
   (let [{:keys [out exit]} (p/shell {:in (json/generate-string event)
                                      :out :string
-                                     :extra-env (merge {"JIT_CONTEXT_STATE_DIR" state-dir
-                                                        "JIT_CONTEXT_LOG" log-file}
-                                                       env)}
+                                     :extra-env (merge isolated-env env)}
                                     "bb" hook)]
     (is (zero? exit))
     (when-not (str/blank? out) (:hookSpecificOutput (json/parse-string out true)))))
@@ -141,8 +162,7 @@
           procs (doall (for [i (range n)]
                          (p/process {:in (json/generate-string (event i))
                                      :out :string :err :string
-                                     :extra-env {"JIT_CONTEXT_STATE_DIR" state-dir
-                                                 "JIT_CONTEXT_LOG" log-file}}
+                                     :extra-env isolated-env}
                                     "bb" hook)))
           results (map deref procs)
           injected (filter #(str/includes? (:out %) "Clojure conventions") results)]
@@ -160,7 +180,8 @@
                                      :out :string
                                      :extra-env (merge {"JIT_CONTEXT_STATE_DIR" ""
                                                         "JIT_CONTEXT_LOG" ""
-                                                        "CLAUDE_CONFIG_DIR" ""}
+                                                        "CLAUDE_CONFIG_DIR" ""
+                                                        "CLAUDE_PROJECT_DIR" (str (fs/create-temp-dir {:prefix "jit-proj"}))}
                                                        env)}
                                     "bb" hook)]
     (is (zero? exit))
@@ -190,5 +211,5 @@
     (is (str/blank? out))))
 
 (let [{:keys [fail error]} (run-tests 'test-jit-context)]
-  (fs/delete-tree state-dir)
+  (run! fs/delete-tree [state-dir config-dir project-dir])
   (System/exit (if (zero? (+ fail error)) 0 1)))
