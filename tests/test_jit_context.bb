@@ -399,8 +399,10 @@
       (let [f (fs/path proj "src" "a.clj")]
         (fs/create-dirs (fs/parent f))
         (spit (str f) "(ns a (:require [next.jdbc :as jdbc]))\n")
-        (is (= "JDBC DOCS\n" (get-in (hook-in cfg proj (read-event "test-read-head" f))
-                                      [:ctx :additionalContext])))))))
+        ;; the bundled next-jdbc rule fires too; the fixture rule sorts first
+        (is (str/starts-with? (str (get-in (hook-in cfg proj (read-event "test-read-head" f))
+                                           [:ctx :additionalContext]))
+                              "JDBC DOCS\n"))))))
 
 (deftest read-ignores-match-after-8k
   (with-dirs
@@ -435,6 +437,19 @@
                    "---\nmode: context\ntriggers:\n  - tools: [Read]\n    globs: ['**/*.sql']\n---\nSQL RULE\n")
       (is (= "SQL RULE\n" (get-in (hook-in cfg proj (read-event "test-read-glob" "/p/missing.sql"))
                                    [:ctx :additionalContext]))))))
+
+;; ---- bundled next.jdbc rule ----
+
+(deftest next-jdbc-rule-on-read-and-write
+  (let [f (fs/path project-dir "src" "db.clj")]
+    (fs/create-dirs (fs/parent f))
+    (spit (str f) "(ns db (:require [next.jdbc :as jdbc]))\n")
+    (is (str/includes? (str (:additionalContext (pre "test-next-jdbc" "Read" {:file_path (str f)})))
+                       "as-unqualified-lower-maps"))
+    (is (str/includes? (str (:additionalContext (pre "test-next-jdbc-2" "Write"
+                                                     {:file_path "/p/x.clj" :content "(require '[clojure.java.jdbc])"})))
+                       "next.jdbc"))
+    (fs/delete-tree (fs/path project-dir "src"))))
 
 (let [{:keys [fail error]} (run-tests 'test-jit-context)]
   (run! fs/delete-tree [state-dir config-dir project-dir])
