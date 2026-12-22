@@ -59,6 +59,26 @@
      :command (regex (:command t) "command")
      :command-not (regex (:command-not t) "command-not")}))
 
+;; ---- regex time limit ----
+;; Rule regexes may come from a cloned project. A pattern such as (a*)*\1b
+;; backtracks for minutes, so every match gets a time budget.
+
+(def regex-budget-ms 100)
+
+(defn timed-find
+  "re-find with a time limit; nil on timeout, reported on stderr with the rule
+  file. A runaway match keeps its thread, but the hook process exits right
+  after the call, which ends it."
+  [re s file]
+  (let [f (future (re-find re s))
+        v (deref f regex-budget-ms ::timeout)]
+    (if (= ::timeout v)
+      (do (future-cancel f)
+          (binding [*out* *err*]
+            (println (str "jit-context: regex timed out after " regex-budget-ms " ms in " file ": " re)))
+          nil)
+      v)))
+
 ;; ---- named checks ----
 ;; A rule file only selects a check and passes parameters; it never runs a
 ;; command. Project rules arrive with cloned repositories.
@@ -90,10 +110,11 @@
 (defn- inside? [path dir]
   (boolean (and dir (.startsWith (fs/path (fs/canonicalize path)) (fs/path (fs/canonicalize dir))))))
 
-(defn- source-port [src {:keys [tool command cwd project-dir]} layer]
+(defn- source-port [src {:keys [tool command cwd project-dir]} {:keys [layer file]}]
   (cond
     (:flag src) (when (and (= "Bash" tool) command)
-                  (some-> (re-find (re-pattern (str "(?:" (:flag src) ")\\s+(\\d+)")) command) second parse-long))
+                  (some-> (timed-find (re-pattern (str "(?:" (:flag src) ")\\s+(\\d+)")) command file)
+                          second parse-long))
     (:file src) (let [f (resolve-in cwd (:file src))]
                   (when (and (fs/regular-file? f)
                              (or (not= :project layer) (inside? f project-dir)))
@@ -107,8 +128,8 @@
        (catch Exception _ false)))
 
 (def ^:private check-runners
-  {:port-open (fn [{:keys [port-from]} facts layer]
-                (let [port (some #(source-port % facts layer) port-from)]
+  {:port-open (fn [{:keys [port-from]} facts rule]
+                (let [port (some #(source-port % facts rule) port-from)]
                   {:ok? (boolean (and port (port-open? port)))
                    :vars {"port" (if port (str port) "unknown")}}))})
 
@@ -116,7 +137,7 @@
   "Runs a guard rule's check: {:ok? boolean :vars {placeholder value}}."
   [rule facts]
   (let [[k params] (first (:check rule))]
-    ((check-runners k) params facts (:layer rule))))
+    ((check-runners k) params facts rule)))
 
 (defn expand-path
   "~/.claude/ is the config dir (sandboxed runs have their own), ~/ is HOME,
@@ -169,7 +190,7 @@
              :file file
              :dir dir
              :mode (keyword mode)
-             :triggers (mapv parse-trigger triggers)
+             :triggers (mapv #(assoc (parse-trigger %) :file file) triggers)
              :body body
              :inject-file (some-> (:inject-file m) (expand-path (assoc opts :dir dir)))
              :inject-file-intro (some-> (:inject-file-intro m) str)
@@ -248,7 +269,7 @@
     (or (m glob)
         (and (str/starts-with? glob "**/") (m (subs glob 3))))))
 
-(defn- found? [re s] (boolean (and s (re-find re s))))
+(defn- found? [re s file] (boolean (and s (timed-find re s file))))
 
 (defn- trigger-matches? [t {:keys [tool path text command project-dir]}]
   (and (contains? (:tools t) tool)
@@ -256,9 +277,9 @@
            (boolean (and path
                          (let [c (candidate-path path project-dir)]
                            (some #(glob-match? % c) (:globs t))))))
-       (or (nil? (:content t)) (found? (:content t) text))
-       (or (nil? (:command t)) (found? (:command t) command))
-       (or (nil? (:command-not t)) (not (found? (:command-not t) command)))))
+       (or (nil? (:content t)) (found? (:content t) text (:file t)))
+       (or (nil? (:command t)) (found? (:command t) command (:file t)))
+       (or (nil? (:command-not t)) (not (found? (:command-not t) command (:file t))))))
 
 (defn matches?
   "True when any of the rule's triggers matches the tool call's facts."

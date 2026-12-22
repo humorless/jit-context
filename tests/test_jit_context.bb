@@ -482,6 +482,31 @@
                                            :tool_name "Edit" :tool_input {:file_path "/p/a.clj" :new_string "x"}})))
             cfg-text)))))
 
+;; ---- regex time limit ----
+
+(deftest slow-regex-times-out-and-others-fire
+  (with-dirs
+    (fn [cfg proj]
+      ;; Java memoizes plain nested quantifiers, but a backreference defeats that:
+      ;; (a*)*\1b backtracks exponentially on a run of a's with no b
+      (write-rule! (project-rules proj) "slow"
+                   "---\nmode: context\ntriggers:\n  - tools: [Write]\n    content: '(a*)*\\1b'\n---\nSLOW RULE\n")
+      (write-rule! (project-rules proj) "fast"
+                   "---\nmode: context\ntriggers:\n  - tools: [Write]\n    globs: ['**/*.txt']\n---\nFAST RULE\n")
+      (let [event {:hook_event_name "PreToolUse" :session_id "test-slow-regex" :cwd "/tmp"
+                   :tool_name "Write" :tool_input {:file_path "/p/x.txt" :content (apply str (repeat 30 "a"))}}
+            proc (p/process {:in (json/generate-string event) :out :string :err :string
+                             :extra-env (merge isolated-env {"CLAUDE_CONFIG_DIR" cfg "CLAUDE_PROJECT_DIR" proj})}
+                            "bb" hook)
+            result (deref proc 10000 nil)]
+        (when-not result (p/destroy-tree proc))
+        (is (some? result) "the hook finishes within 10 s")
+        (when result
+          (is (zero? (:exit result)))
+          (is (str/includes? (:out result) "FAST RULE"))
+          (is (not (str/includes? (:out result) "SLOW RULE")))
+          (is (str/includes? (:err result) "slow.md")))))))
+
 ;; ---- what the plugin ships ----
 
 (deftest bundled-rules-are-only-what-native-rules-cannot-do
