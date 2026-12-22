@@ -37,3 +37,21 @@ Reason: Code review: the requirement is "inject each rule once", and creating a 
 Before: State, log and the brepl skill path were built from Java's `user.home`, which Babashka takes from the user database and not from `$HOME`.
 Decision: Use `$CLAUDE_CONFIG_DIR` when set, else `$HOME/.claude`, and only then `user.home`/.claude. Blank environment variables count as unset.
 Reason: `claude plugin eval` runs each case with its own HOME and config directory, but 22 eval sessions wrote their state and 25 log lines into the real ~/.claude, polluting the trigger log meant for usage analysis, and eval runs read the user's own brepl skill instead of the bundled fallback. Verified `(System/getProperty "user.home")` stays /Users/... with HOME=/tmp/fakehome. The test `sandboxed-runs-stay-in-their-own-config-dir` failed against 0.1.3 and passes now; a decisions-format eval run after the fix left the real log and state directory unchanged.
+
+## 2026-12-22 — Rules are data, loaded from three uniform layers
+
+Before: Rule text lived in rules/*.md, but the triggers lived in code: the `rules` vector and an nREPL special case in scripts/jit_context.bb. Anyone who wanted different rules had to fork the repo, and the README listed "Rules are code, not data" as a limitation.
+Decision: Every rule, including the nREPL guard, is a Markdown file whose YAML frontmatter states its mode (context, deny-once, guard) and triggers (tools, globs, content, command, command-not; several triggers mean OR). Rules come from the bundled `rules/`, `~/.claude/jit-rules/` and `<project>/.claude/jit-rules/`. One model for all three: the closer layer wins, a same-id rule replaces the farther one, and a layer's jit-context.edn can disable farther rules (`:disable-bundled`, `:disable`). The script holds no rule-specific code; rule parsing and matching live in scripts/jit_context/rules.clj. JIT_CONTEXT_BREPL_SKILL is replaced by a generic `inject-file` with `inject-file-intro`.
+Reason: The goal is a general engine other people can install and then strip of one developer's examples. A rule that the closer layer may replace makes a restriction on what a project may disable pointless (it could override the id instead), so the simpler uniform model was chosen over one where projects could disable only bundled rules. Design: docs/superpowers/specs/2026-12-22-data-driven-rules-design.md. All 0.1.5 tests pass with unchanged assertions.
+
+## 2026-12-22 — Preconditions are named checks; project rules stay inside the project
+
+Before: The nREPL precondition was code in the hook. Making it data raised the question of letting a rule run a shell command.
+Decision: A guard rule selects a check implemented in jit-context and passes parameters; it never runs a command. The first check is `port-open` with ordered port sources (`flag`, `file`, `value`). Project rules have one extra limit: `inject-file` and `port-from` `file:` must resolve inside the project directory, else the rule file is skipped with a stderr message.
+Reason: Project rules arrive with cloned repositories. A rule that could run a command would run a stranger's code on every matching tool call, and an unrestricted `inject-file` could pull files such as ~/.aws/credentials into the agent's context. A rule body itself is text from the repository, like the project's own CLAUDE.md, so no trust list was added.
+
+## 2026-12-22 — Read trigger matches the first 8 KB of a file
+
+Before: Rules fired on Edit, Write, MultiEdit and Bash. A `context` rule arrived with the result of the first edit, after the agent had already written code.
+Decision: The hook also runs on Read. A `content` trigger on Read matches the first 8 KB of the file, decoded as UTF-8; the file is read only when some rule needs it. A bundled next-jdbc rule uses it.
+Reason: Claude Code requires a Read before an Edit of an existing file, so a Read-triggered rule reaches the agent before the first edit. Libraries are declared in the ns form at the top of a file. In the author's repositories 512 of 1,091 Clojure files exceed 8 KB, so skipping large files would lose half of them, while 6 of the 7 files that mention next.jdbc or clojure.java.jdbc do so within the first 8 KB (the seventh only in a test string). Reading and matching a 780 KB file took 16 ms against 40-50 ms for the whole hook; a fixed head keeps the cost constant.

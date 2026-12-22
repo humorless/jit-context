@@ -6,6 +6,27 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-22
+
+### Added
+
+- Rules are Markdown files with YAML frontmatter: `mode` (`context`, `deny-once`, `guard`) and `triggers` (`tools`, `globs`, `content`, `command`, `command-not`), plus `inject-file`, `inject-file-intro` and `check`.
+- User rules in `~/.claude/jit-rules/` and project rules in `<project>/.claude/jit-rules/`; the closer layer wins. `jit-context.edn` in either place disables farther rules (`:disable-bundled`, `:disable`).
+- `guard` mode with named checks; the first is `port-open`. A rule file never runs commands.
+- Read trigger: a `content` trigger on Read matches the first 8 KB of the file, so a rule can reach the agent before its first edit.
+- Bundled `next-jdbc` rule, checked against the next.jdbc 1.4.72 docs.
+
+### Changed
+
+- The bundled rules, including `nrepl-down`, are rule files; the script holds no rule-specific code. Their behaviour is unchanged.
+- Project rules can only read files inside the project (`inject-file`, `port-from` `file:`).
+- Globs are case-insensitive, and a leading `**/` also matches files at the project root.
+
+### Removed
+
+- `JIT_CONTEXT_BREPL_SKILL`: the brepl guide is found under `$CLAUDE_CONFIG_DIR` or `$HOME/.claude` like every other path.
+- `rules/brepl-fallback.md` and `rules/nrepl-start.md`, folded into `brepl-guide.md` and `nrepl-down.md`.
+
 ## [0.1.5] - 2026-12-19
 
 ### Added

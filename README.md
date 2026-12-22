@@ -29,19 +29,19 @@ The last row shows where a rule is not needed: the model validates a diagram on 
 
 ## Who it is for
 
-The mechanism works for any project. The bundled rules are one developer's Clojure-centric workflow (brepl, nREPL, clj-kondo, Mermaid, a decisions log): install it as is if that matches yours, or fork it and replace the rules with your own.
+The mechanism works for any project. The bundled rules are one developer's Clojure-centric workflow (brepl, nREPL, clj-kondo, Mermaid, next.jdbc, a decisions log): keep the ones that match yours, disable the rest, and add your own rules in `~/.claude/jit-rules/` or in a project's `.claude/jit-rules/`. No fork needed.
 
 ## How it works
 
-A single Babashka script runs as a `PreToolUse` hook (Edit, Write, MultiEdit, Bash) and a `SessionStart` hook.
+A single Babashka script runs as a `PreToolUse` hook (Edit, Write, MultiEdit, Bash, Read) and a `SessionStart` hook. It holds no rule of its own: every rule is a Markdown file whose frontmatter says when it fires and how.
 
 | Mode | What happens | Used for |
 | --- | --- | --- |
 | `context` | The rule text is added as `additionalContext`, once per session | Rules that can be applied after the first edit |
 | `deny-once` | The first attempt is denied with the rule text as the reason; the retry passes | Rules the agent must know before acting |
-| state check | Denied every time while a precondition fails | `brepl` while nREPL is down |
+| `guard` | Denied every time while the rule's check fails | `brepl` while nREPL is down |
 
-Claude Code delivers a PreToolUse `additionalContext` alongside the tool's result, so the agent sees a `context` rule just after its first matching action. That is why rules needed beforehand use `deny-once`.
+Claude Code delivers a PreToolUse `additionalContext` alongside the tool's result, so the agent sees a `context` rule just after its first matching action. That is why rules needed beforehand use `deny-once`, or trigger on `Read`: Claude Code requires a Read before an Edit of an existing file, so a rule triggered by Read arrives before the first edit.
 
 After compaction or `/clear`, the per-session record is reset, so rules come back the next time they trigger.
 
@@ -58,18 +58,81 @@ sequenceDiagram
     H->>F: Allowed (rule already seen this session)
 ```
 
+### Writing a rule
+
+A rule is one `.md` file. Its id is the file name without `.md`; its body is the text the agent receives.
+
+```markdown
+---
+mode: context            # context | deny-once | guard
+triggers:                # the rule fires when ANY trigger matches
+  - tools: [Read, Edit, Write, MultiEdit]
+    globs: ["**/*.clj", "**/*.cljc"]
+    content: 'next\.jdbc'
+---
+# next.jdbc
+
+Text injected into the agent's context.
+```
+
+All fields of one trigger must match:
+
+| Field | Matches |
+| --- | --- |
+| `tools` | Required. Any of Edit, Write, MultiEdit, Bash, Read. |
+| `globs` | The file path. Java glob syntax, case-insensitive; a leading `**/` also matches zero directories. A file inside the project is matched by its path relative to the project, a file outside by its absolute path. |
+| `content` | A regex. Read: the first 8 KB of the file. Edit, Write, MultiEdit: the newly written text. |
+| `command`, `command-not` | Regexes over the Bash command; `command-not` excludes. |
+
+Other fields:
+
+- `inject-file`: inject this file instead of the body when it exists (its frontmatter stripped), else fall back to the body. `~/.claude/` means the config directory, `~/` the home directory, a relative path the rule's directory. `inject-file-intro` is put in front of the file's content.
+- `check` (with `mode: guard` only): a named check implemented in jit-context. A rule file never runs commands. The one check so far is `port-open`:
+
+  ```yaml
+  check:
+    port-open:
+      port-from:            # the first source that gives a port wins
+        - flag: '-p|--port' # the number after this flag in the Bash command
+        - file: .nrepl-port # a number in this file, relative to the tool call's cwd
+        - value: 1667
+  ```
+
+  The body can use `{{port}}`.
+- `{{rules-dir}}` in the body is replaced with the directory that holds the rule file.
+
+A rule file that does not parse is skipped with a message on stderr; the other rules still fire.
+
+### Where rules come from
+
+| Layer | Directory | Config file |
+| --- | --- | --- |
+| bundled | `rules/` in the plugin | |
+| user | `~/.claude/jit-rules/` | `~/.claude/jit-context.edn` |
+| project | `<project>/.claude/jit-rules/` | `<project>/.claude/jit-context.edn` |
+
+The closer layer wins: a rule with the same id replaces the farther one entirely, and a layer's config file can disable rules of the farther layers:
+
+```clojure
+{:disable-bundled true            ; drop every bundled rule
+ :disable ["markdown" "mermaid"]} ; drop these ids from the farther layers
+```
+
+The project is `$CLAUDE_PROJECT_DIR` (set by Claude Code), else the tool call's working directory. Project rules may come from a repository you cloned, so their `inject-file` and `port-from` `file:` must point inside the project.
+
 ### Bundled rules
 
 | Rule | Trigger | Mode |
 | --- | --- | --- |
 | `clojure-edit` | editing `.clj` `.cljc` `.cljs` `.bb` | context |
 | `brepl-guide` | running `brepl` (injects your `~/.claude/skills/brepl/SKILL.md` if present, else a short guide) | context |
-| `nrepl-down` | running `brepl` while its nREPL port does not answer | deny (every time) |
+| `nrepl-down` | running `brepl` while its nREPL port does not answer | guard |
 | `markdown` | editing `.md` (markdownlint-cli2 with the bundled config) | context |
 | `mermaid` | writing a mermaid block, or editing `.mmd` | context |
 | `decisions` | editing `docs/decisions.md` (entry format) | deny-once |
+| `next-jdbc` | reading or editing a Clojure file that mentions `next.jdbc` or `clojure.java.jdbc` | context |
 
-The rule text lives in [`rules/`](rules/); the triggers are the `rules` vector in [`scripts/jit_context.bb`](scripts/jit_context.bb). These are one developer's Clojure-centric rules: fork the repo and edit both to make it yours.
+The rules live in [`rules/`](rules/).
 
 ## Install
 
@@ -103,7 +166,7 @@ If you previously registered `jit_context.bb` by hand in `~/.claude/settings.jso
 
 - Which rules a session has seen: one empty marker file per rule in `~/.claude/state/jit-context/<session_id>/` (subagents: `<session_id>__<agent_id>/`, since they share the session's `session_id` but have their own context and must receive rules the main session has already seen). Creating a marker is atomic, so parallel tool calls inject a rule once without any lock. Records untouched for 7 days are deleted.
 - `~/.claude` above means `$CLAUDE_CONFIG_DIR` when it is set, else `$HOME/.claude`, so sandboxed runs such as `claude plugin eval` keep their state and logs in their own config directory.
-- Environment overrides: `JIT_CONTEXT_DIR` (rules), `JIT_CONTEXT_STATE_DIR`, `JIT_CONTEXT_LOG`, `JIT_CONTEXT_BREPL_SKILL`.
+- Environment overrides: `JIT_CONTEXT_DIR` (bundled rules), `JIT_CONTEXT_STATE_DIR`, `JIT_CONTEXT_LOG`.
 
 Any error inside the hook is written to stderr and the tool call is allowed, so a broken hook never blocks work.
 
@@ -121,7 +184,8 @@ claude plugin validate . --strict
 - The mermaid rule looks only at the newly written text.
 - A `context` rule arrives with the result of the first matching action, so the agent sees it just after that action, not before.
 - A subagent's own compaction does not reset its record; only the main session's does.
-- Rules are code, not data: adding one means editing the `rules` vector.
+- A `content` trigger on Read sees only the first 8 KB of the file.
+- The hook reads the rule files on every matching tool call; keep rule directories small.
 
 See [CHANGELOG.md](CHANGELOG.md) for what changed in each version.
 
