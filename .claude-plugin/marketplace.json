@@ -8,7 +8,7 @@
     {
       "name": "jit-context",
       "source": "./",
-      "description": "Just-in-time context for Claude Code: inject rules when the agent edits a matching file or runs a matching command, instead of loading them all from CLAUDE.md",
+      "description": "Claude Code rules, extended: trigger on shell commands or file content, and hold an action back until the agent has seen the rule. For when .claude/rules/ is not enough.",
       "version": "0.4.0"
     }
   ]
