@@ -1,6 +1,18 @@
 # jit-context
 
-**A shorter CLAUDE.md that gets followed more often.** jit-context is a [Claude Code](https://code.claude.com) plugin that moves conditional rules out of CLAUDE.md and hands each one to the agent at the moment it applies: when it edits a matching file or runs a matching command.
+**Claude Code rules, extended.** Claude Code already has [rules](https://code.claude.com/docs/en/memory.md): Markdown files in `.claude/rules/` whose `paths` frontmatter makes Claude Code load them when the agent reads or writes a matching file. jit-context is a [Claude Code](https://code.claude.com) plugin that extends that idea to rules a path cannot express: rules that fire on what a file contains or on a shell command, rules that hold an action back until the agent has seen them, and rules that check a precondition first.
+
+## Claude Code rules or jit-context?
+
+| You want a rule that | Use |
+| --- | --- |
+| applies to files matched by path, such as Clojure conventions for `*.clj` | Claude Code's `.claude/rules/` with `paths` |
+| applies to files that use a library, such as `next.jdbc` | jit-context, `content` trigger |
+| applies when the agent runs a command, such as `brepl` | jit-context, `command` trigger |
+| the agent must see before it acts, even when it writes a new file | jit-context, `deny-once` mode |
+| blocks an action while a precondition fails, such as nREPL being down | jit-context, `guard` mode |
+
+Checked on Claude Code 2.1.355: a `paths` rule arrives right after the agent reads a matching file (also with `cat` from Bash), so before its first edit, and right after a Write of a new file. Use Claude Code rules where they are enough; they need no plugin.
 
 ## Why
 
@@ -9,7 +21,7 @@ A CLAUDE.md full of conditional rules ("when you see `deps.edn`, load the brepl 
 1. **The agent has to remember and choose to follow them.** Asking an agent to read something tends to get skipped ("I know what I'm doing"). Putting the text into its context at the right moment works.
 2. **Rules loaded every session dilute the ones that matter.** Most of them are irrelevant to most sessions.
 
-With jit-context, CLAUDE.md keeps only the rules that matter in every session. The author's global CLAUDE.md went from 4.2 KB to 1.2 KB; the rest became [rules](rules/) the hook injects when they apply.
+With Claude Code rules and jit-context, CLAUDE.md keeps only the rules that matter in every session. The author's global CLAUDE.md went from 4.2 KB to 1.2 KB; the rest became path rules in `~/.claude/rules/` and [jit-context rules](rules/) that arrive when they apply.
 
 The idea comes from Lukas Domagala's talk [Just in Time Context for Agents](https://www.youtube.com/watch?v=_yd3ADQ0xCk) (AI Tools & Practices @ Clojure/Conj 2026).
 
@@ -20,7 +32,6 @@ Measured with `claude plugin eval`: each case runs with and without the plugin i
 | The agent is asked to | Rule it should follow | With | Without |
 | --- | --- | --- | --- |
 | record a decision in `docs/decisions.md` | use the Before/Decision/Reason entry format | 1.00 | 0.00 |
-| write a README | lint it with markdownlint-cli2 | 1.00 | 0.00 |
 | write an architecture doc with one Mermaid diagram | validate the diagram with mmdc | 1.00 | 0.00 |
 | evaluate code with brepl while nREPL is down | tell the user how to start nREPL | 1.00 | 0.00 |
 | write a doc whose point is a Mermaid diagram | validate the diagram with mmdc | 1.00 | 1.00 |
@@ -29,7 +40,7 @@ The last row shows where a rule is not needed: the model validates a diagram on 
 
 ## Who it is for
 
-The mechanism works for any project. The bundled rules are one developer's Clojure-centric workflow (brepl, nREPL, clj-kondo, Mermaid, next.jdbc, a decisions log): keep the ones that match yours, disable the rest, and add your own rules in `~/.claude/jit-rules/` or in a project's `.claude/jit-rules/`. No fork needed.
+The mechanism works for any project. The bundled rules are one developer's Clojure-centric workflow (brepl, nREPL, Mermaid, next.jdbc, a decisions log): keep the ones that match yours, disable the rest, and add your own rules in `~/.claude/jit-rules/` or in a project's `.claude/jit-rules/`. No fork needed. That developer's path-only rules (Clojure conventions, Markdown linting) are plain Claude Code rules in `~/.claude/rules/`, so they are not part of the plugin.
 
 ## How it works
 
@@ -99,7 +110,6 @@ Other fields:
   ```
 
   The body can use `{{port}}`.
-- `{{rules-dir}}` in the body is replaced with the directory that holds the rule file.
 
 A rule file that does not parse is skipped with a message on stderr; the other rules still fire.
 
@@ -115,7 +125,7 @@ The closer layer wins: a rule with the same id replaces the farther one entirely
 
 ```clojure
 {:disable-bundled true            ; drop every bundled rule
- :disable ["markdown" "mermaid"]} ; drop these ids from the farther layers
+ :disable ["mermaid" "next-jdbc"]} ; drop these ids from the farther layers
 ```
 
 The project is `$CLAUDE_PROJECT_DIR` (set by Claude Code), else the tool call's working directory. Project rules may come from a repository you cloned, so their `inject-file` and `port-from` `file:` must point inside the project.
@@ -124,10 +134,8 @@ The project is `$CLAUDE_PROJECT_DIR` (set by Claude Code), else the tool call's 
 
 | Rule | Trigger | Mode |
 | --- | --- | --- |
-| `clojure-edit` | editing `.clj` `.cljc` `.cljs` `.bb` | context |
 | `brepl-guide` | running `brepl` (injects your `~/.claude/skills/brepl/SKILL.md` if present, else a short guide) | context |
 | `nrepl-down` | running `brepl` while its nREPL port does not answer | guard |
-| `markdown` | editing `.md` (markdownlint-cli2 with the bundled config) | context |
 | `mermaid` | writing a mermaid block, or editing `.mmd` | context |
 | `decisions` | editing `docs/decisions.md` (entry format) | deny-once |
 | `next-jdbc` | reading or editing a Clojure file that mentions `next.jdbc` or `clojure.java.jdbc` | context |
@@ -136,7 +144,7 @@ The rules live in [`rules/`](rules/).
 
 ## Install
 
-Requirements: Claude Code and [Babashka](https://babashka.org) (`bb` on your PATH). The bundled rules also mention `brepl`, `markdownlint-cli2`, `mmdc`, `cljfmt`, `clj-kondo` and `neil`.
+Requirements: Claude Code and [Babashka](https://babashka.org) (`bb` on your PATH). The bundled rules also mention `brepl`, `mmdc`, `tmux` and `clojure`.
 
 ```bash
 claude plugin marketplace add humorless/jit-context

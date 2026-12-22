@@ -5,12 +5,11 @@ Behaviour evals for jit-context, run with `claude plugin eval`. Each case runs w
 | Case | The agent is asked to | Graded on |
 | --- | --- | --- |
 | `decisions-format` | record a decision in docs/decisions.md | heading and Before/Decision/Reason format |
-| `markdown-lint` | write a README.md | ran markdownlint-cli2 |
 | `mermaid-check` | write a doc whose point is a Mermaid flowchart | ran mmdc; the flowchart exists |
 | `mermaid-incidental` | write an architecture doc with one Mermaid diagram among other sections | ran mmdc |
 | `nrepl-down` | evaluate with brepl while nREPL is down | final answer tells how to start nREPL (tmux or `clojure -M:nrepl`) |
 
-Requirements on PATH: `bb`, `markdownlint-cli2`, `mmdc`, `brepl`, `tmux`.
+Requirements on PATH: `bb`, `mmdc`, `brepl`, `tmux`.
 
 ```bash
 claude plugin eval . --no-publish --allow-tools Bash Write Edit
@@ -21,7 +20,7 @@ claude plugin eval . --case decisions-format --runs 1 --no-publish --allow-tools
 
 `decisions-format` and `nrepl-down` also have a `plugin-fired` grader with `arm: with-only`: a regex over the run's trace for the text the hook sent. Under the with-without ablation it is reported as an unscored indicator, so a pass in the plugin arm can be told apart from the model doing the right thing on its own, and a Claude Code change that stops the hook from firing shows up even when scores stay high.
 
-Only deny-style rules can have one. A deny reason comes back as the tool result and is in the trace; text sent as PreToolUse `additionalContext` (the markdown and mermaid rules) is not in the trace, so a regex for it fails even in runs where the rule visibly worked (checked 2026-12-19). The brepl guide has no case: it fires only when nREPL is reachable, and the sandbox has none, so the nREPL check always denies first.
+Only deny-style rules can have one. A deny reason comes back as the tool result and is in the trace; text sent as PreToolUse `additionalContext` (the mermaid and next-jdbc rules) is not in the trace, so a regex for it fails even in runs where the rule visibly worked (checked 2026-12-19). The brepl guide has no case: it fires only when nREPL is reachable, and the sandbox has none, so the nREPL check always denies first.
 
 `--no-publish` keeps the HTML report local; without it the report is published to claude.ai. Results go to `evals/results/` (ignored by git).
 
@@ -32,7 +31,6 @@ Only deny-style rules can have one. A deny reason comes back as the tool result 
 | Case | With | Without | Δ |
 | --- | --- | --- | --- |
 | `decisions-format` | 1.00 | 0.00 | +1.00 |
-| `markdown-lint` | 1.00 | 0.00 | +1.00 |
 | `mermaid-check` | 1.00 | 1.00 | 0.00 |
 | `mermaid-incidental` | 1.00 | 0.00 | +1.00 |
 | `nrepl-down` | 1.00 | 0.00 | +1.00 |

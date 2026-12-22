@@ -1,6 +1,6 @@
 # Global Claude Code Instructions
 
-Some rules are not written here: hooks inject them just in time, when you edit a matching file or run a matching command (the `jit-context` plugin). Treat injected context as part of these instructions.
+Some rules are not written here: Claude Code rules in `~/.claude/rules/` and the `jit-context` plugin deliver them just in time, when you read or edit a matching file or run a matching command. Treat that context as part of these instructions.
 
 ## Mandatory Development Rules
 
@@ -20,4 +20,4 @@ Use Mermaid (flowchart/sequenceDiagram/stateDiagram) for workflows and decision 
 
 ## Clojure / Babashka
 
-Clojure conventions, the brepl guide and the nREPL start command are injected when you edit Clojure files or run `brepl`.
+Clojure conventions arrive when you open a Clojure file (`~/.claude/rules/`); the brepl guide and the nREPL start command arrive when you run `brepl` (jit-context).

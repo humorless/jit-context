@@ -6,6 +6,19 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-22
+
+### Changed
+
+- jit-context is now described as an extension of Claude Code rules (`.claude/rules/` with `paths`): use those for rules a path can express, and jit-context for content and command triggers, `deny-once` and `guard`. The README says when to use which.
+- The repo's markdownlint config moved from `rules/` to the repo root.
+
+### Removed
+
+- Bundled `clojure-edit` and `markdown` rules. They only matched a file extension, which Claude Code rules do on their own; put them in `~/.claude/rules/` with `paths` if you used them.
+- The `{{rules-dir}}` placeholder, used only by the markdown rule.
+- The `markdown-lint` eval case.
+
 ## [0.2.0] - 2026-12-22
 
 ### Added
