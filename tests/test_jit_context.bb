@@ -17,12 +17,15 @@
 (def project-dir (str (fs/create-temp-dir {:prefix "jit-proj"})))
 (def plugin-rules-dir (str (fs/path (fs/parent (fs/parent (fs/absolutize *file*))) "rules")))
 (def fixture-rules-dir (str (fs/path (fs/parent (fs/absolutize *file*)) "fixtures" "rules")))
+(def example-rules-dir (str (fs/path (fs/parent (fs/parent (fs/absolutize *file*))) "examples")))
 
-;; The engine tests run against the bundled rules plus fixture rules that are
+;; The engine tests run against the bundled rules, the example rules (which a
+;; user copies into ~/.claude/jit-rules/ in real use) and fixture rules that are
 ;; path-only and so live in Claude Code's own .claude/rules/ in real use.
 (def bundled-dir
   (let [dir (str (fs/create-temp-dir {:prefix "jit-bundled"}))]
     (fs/copy-tree plugin-rules-dir dir)
+    (fs/copy-tree example-rules-dir dir)
     (fs/copy-tree fixture-rules-dir dir)
     dir))
 
@@ -509,9 +512,12 @@
 
 ;; ---- what the plugin ships ----
 
+(defn- rule-ids [dir]
+  (set (map #(str/replace (str (fs/file-name %)) #"\.md$" "") (fs/glob dir "*.md"))))
+
 (deftest bundled-rules-are-only-what-native-rules-cannot-do
-  (is (= #{"brepl-guide" "decisions" "mermaid" "next-jdbc" "nrepl-down"}
-         (set (map #(str/replace (str (fs/file-name %)) #"\.md$" "") (fs/glob plugin-rules-dir "*.md")))))
+  (is (= #{"next-jdbc"} (rule-ids plugin-rules-dir)))
+  (is (= #{"brepl-guide" "decisions" "mermaid" "nrepl-down"} (rule-ids example-rules-dir)))
   (is (not (fs/exists? (fs/path plugin-rules-dir ".markdownlint-cli2.jsonc")))))
 
 (let [{:keys [fail error]} (run-tests 'test-jit-context)]

@@ -6,6 +6,14 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-22
+
+### Changed
+
+- The author's workflow rules (`decisions`, `brepl-guide`, `nrepl-down`, `mermaid`) move from `rules/` to `examples/` and are no longer on after install. To keep them, copy them into `~/.claude/jit-rules/`. The plugin ships only `next-jdbc`.
+- Eval cases copy the example rules into the sandbox's user layer through a scaffold script; run them with `--scaffold`.
+- README: shorter, with the bundled and example rules in one table.
+
 ## [0.3.1] - 2026-12-22
 
 ### Added

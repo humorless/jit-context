@@ -2,6 +2,8 @@
 
 Behaviour evals for jit-context, run with `claude plugin eval`. Each case runs with the plugin and without it (the default `with-without` ablation), so the report shows how much the injected rules change what the agent does. Eval runs use a fresh HOME, so your own CLAUDE.md and hooks don't leak in.
 
+The cases test the rules in [`examples/`](../examples/), which the plugin does not turn on by itself. Each case's `scaffold.sh` runs [`install-examples.sh`](install-examples.sh), which copies them into the sandbox's user layer (`<config dir>/jit-rules/`), so `--scaffold` is required. The workspace's `.claude/jit-rules/` would also work for the hook, but the agent can read files there, and in a trial the no-plugin arm did.
+
 | Case | The agent is asked to | Graded on |
 | --- | --- | --- |
 | `decisions-format` | record a decision in docs/decisions.md | heading and Before/Decision/Reason format |
@@ -12,8 +14,8 @@ Behaviour evals for jit-context, run with `claude plugin eval`. Each case runs w
 Requirements on PATH: `bb`, `mmdc`, `brepl`, `tmux`.
 
 ```bash
-claude plugin eval . --no-publish --allow-tools Bash Write Edit
-claude plugin eval . --case decisions-format --runs 1 --no-publish --allow-tools Bash Write Edit
+claude plugin eval . --scaffold --no-publish --allow-tools Bash Write Edit
+claude plugin eval . --case decisions-format --runs 1 --scaffold --no-publish --allow-tools Bash Write Edit
 ```
 
 ## Plugin-fired indicators
@@ -26,7 +28,7 @@ Only deny-style rules can have one. A deny reason comes back as the tool result 
 
 ## Results
 
-2026-12-22, plugin 0.3.0, claude-opus-5-5, 3 runs per arm:
+2026-12-22, plugin 0.4.0 with the example rules installed by the scaffold, claude-opus-5-5, 3 runs per arm (the same scores as 0.3.0, which bundled them):
 
 | Case | With | Without | Δ |
 | --- | --- | --- | --- |
