@@ -6,6 +6,10 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+### Fixed
+
+- A `jit-rules` directory that is itself a symlink no longer loads zero rules in silence.
+
 ## [0.4.0] - 2026-12-22
 
 ### Changed

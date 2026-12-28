@@ -199,11 +199,12 @@
 
 (defn load-dir
   "Every *.md directly in dir, sorted by id. An invalid file is reported on
-  stderr and left out; a missing dir has no rules."
+  stderr and left out; a missing dir has no rules. The dir may be a symlink,
+  which fs/glob would not enter."
   [dir layer opts]
   (if-not (and dir (fs/directory? dir))
     []
-    (->> (fs/glob dir "*.md")
+    (->> (fs/glob (fs/real-path dir) "*.md")
          (map str)
          sort
          (keep (fn [f]

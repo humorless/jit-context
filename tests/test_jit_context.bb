@@ -510,6 +510,19 @@
           (is (not (str/includes? (:out result) "SLOW RULE")))
           (is (str/includes? (:err result) "slow.md")))))))
 
+(deftest symlinked-rules-dir-is-followed
+  (let [real (str (fs/create-temp-dir {:prefix "jit-real"}))
+        cfg (str (fs/create-temp-dir {:prefix "jit-cfg-link"}))]
+    (write-rule! real "linked"
+                 "---\nmode: context\ntriggers:\n  - tools: [Write]\n    globs: [\"**/*.txt\"]\n---\nLINKED RULE\n")
+    (fs/create-sym-link (fs/path cfg "jit-rules") real)
+    (is (str/includes?
+         (str (:additionalContext
+               (run-hook-env {"CLAUDE_CONFIG_DIR" cfg}
+                             {:hook_event_name "PreToolUse" :session_id "test-linked-dir" :cwd "/tmp"
+                              :tool_name "Write" :tool_input {:file_path "/p/x.txt" :content "x"}})))
+         "LINKED RULE"))))
+
 ;; ---- what the plugin ships ----
 
 (defn- rule-ids [dir]
