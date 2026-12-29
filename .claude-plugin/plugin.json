@@ -1,11 +1,12 @@
 {
   "name": "jit-context",
-  "version": "0.4.1",
+  "version": "0.5.0",
   "description": "Claude Code rules, extended: trigger on shell commands or file content, and hold an action back until the agent has seen the rule. For when .claude/rules/ is not enough.",
   "author": {
     "name": "humorless"
   },
   "homepage": "https://github.com/humorless/jit-context",
   "repository": "https://github.com/humorless/jit-context",
-  "license": "MIT"
+  "license": "MIT",
+  "types": "./types/index.d.ts"
 }

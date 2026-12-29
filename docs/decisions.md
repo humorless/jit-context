@@ -79,3 +79,39 @@ Reason: The goal set earlier was a general engine that others can strip of one d
 Before: The rule existed only in the author's `~/.claude/jit-rules/readme.md`. `examples/` held four rules.
 Decision: Add it as `examples/writing-readme.md`, text unchanged, off by default like the other examples, and labelled in the README as one person's outline. It has no eval case yet, and the README's results table does not mention it.
 Reason: It applies to most projects, not only Clojure ones, and shows why `deny-once` exists: a new README has no Read before it, so a `paths` rule arrives only after the Write. The file is not called `readme.md` because GitHub would show it as the description of the `examples/` directory.
+
+## 2026-12-29 — Replace the Babashka hook with a mod
+
+Before: One Babashka script ran as a PreToolUse and SessionStart command hook, a new process per tool call. Users had to install `bb`; without it the hook failed and no rule fired.
+Decision: Rewrite the engine as a mod (`hooks/register.ts`, loaded through `modules` in hooks.json) and delete the Babashka version. TypeScript is loaded as it is, with no build step; js-yaml is vendored unmodified because a mod can import only its own files. The minimum is Claude Code 2.1.287, where mods are on by default. Pure modules (paths, patterns, rules) are separate from the ones that call `$`.
+Reason: The goal is that people outside the Clojure community can use the plugin. A Node command hook was the alternative, but Claude Code's native installer does not bring Node, so it would trade one runtime for another. Two engines side by side would have to agree on every rule. A spike in `claude -p` on 2.1.358 showed that a `tool.call` hook can do all three modes. Refused calls, which include loading and matching the rules, took 10 to 25 ms in the debug log. The cost: the mod API is specific to Claude Code and its docs give no stability label.
+
+## 2026-12-29 — Keep the record of delivered rules with the conversation
+
+Before: One empty marker file per rule under `~/.claude/state/jit-context/<session>[__<agent>]/`, cleaned up after 7 days; only the main session's compaction reset it.
+Decision: One `$.state` value with `lasts: 'transcript'`, holding the session id and the rule ids per loop (main or agent id), written with `ifVersion` so that of parallel calls one gets each rule. `session.compact` clears the loop that compacted; a record with another session id is ignored. A `context` claim is released when the call comes back refused.
+Reason: The record should follow what the agent's context holds. Claude Code brings such a value back on resume and takes it back on rewind, which files keyed by session could not do. No directory, no cleanup. Checked live: a resumed session did not get the rule again.
+
+## 2026-12-29 — Regexes and globs in JavaScript, no time limit of our own
+
+Before: Java regexes with a 100 ms budget per match, enforced with a future, and Java globs.
+Decision: Compile with the `u` flag. A leading `(?ims)` is turned into flags, and escaped punctuation that `u` refuses is rewritten. Globs are compiled by about 40 lines of our own. No time limit.
+Reason: Without `u`, JavaScript reads `\A` as the letter A, so a Java rule would silently stop matching; with it the rule is reported. The leading `(?m)` is common in existing rules, the author's own included. A mod has no way to interrupt a running regex, but the engine bounds backtracking itself: six runaway patterns, among them `(a*)*\1b`, which ran past 3 s in Java, end in milliseconds. tests/patterns.test.ts fails if that changes.
+
+## 2026-12-29 — port-open connects through bash, HTTP is the fallback
+
+Before: A Java socket connected and closed.
+Decision: Run a fixed `bash -c 'exec 3<>"/dev/tcp/$0/$1"'` with host and port as arguments; where bash cannot do it, send an HTTP HEAD request and take only a refused connection as "nobody listens". Both 127.0.0.1 and ::1 are tried.
+Reason: A mod has no sockets. HTTP alone worked, but a real nREPL server printed a stack trace for every check, since the request is garbage in its protocol. The rule still runs no command: the argument vector is fixed and the port is a parsed integer. When the check cannot tell, the call goes through.
+
+## 2026-12-29 — The config file is JSON
+
+Before: `jit-context.edn`.
+Decision: `jit-context.json` with `disableBundled` and `disable`. The old file is not read; a line in the transcript points it out at session start.
+Reason: EDN is unknown outside Clojure and would need a second parser. Reading both formats would keep that parser for two settings.
+
+## 2026-12-29 — Shipped rules are for a general audience
+
+Before: The bundled `next-jdbc` rule and two of the examples (`brepl-guide`, `nrepl-down`) served a Clojure workflow.
+Decision: Replace them one for one, so each mode still has an example: `zod` (bundled, content trigger), `npm-publish` (deny-once on a command), `dev-server-down` (guard). The `nrepl-down` eval case becomes `dev-server-down`. Released together with the mod as 0.5.0, so users adapt once.
+Reason: Dropping Babashka opens the plugin to people who do not write Clojure, and the examples have to make sense to them. Zod was chosen because version 4 changed behaviour in ways that fail in silence, while most examples are for version 3. Every statement in the rule was checked by running Zod 4.6.7; one expected change (`z.record()` with one argument failing) turned out not to happen and was left out. The first grader of the new eval case accepted any mention of a dev server and scored 1.00 without the plugin too; it now asks for the port, which only the rule knows.

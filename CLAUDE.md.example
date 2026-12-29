@@ -17,7 +17,3 @@ Use liteparse when handling PDF, DOCX, XLSX, images.
 ## Diagrams
 
 Use Mermaid (flowchart/sequenceDiagram/stateDiagram) for workflows and decision trees.
-
-## Clojure / Babashka
-
-Clojure conventions arrive when you open a Clojure file (`~/.claude/rules/`); the brepl guide and the nREPL start command arrive when you run `brepl` (jit-context).

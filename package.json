@@ -1,0 +1,16 @@
+{
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "npm run test:mod && npm run test:rules",
+    "test:mod": "claude plugin test .",
+    "test:rules": "node --test tests/shipped-rules.test.mjs",
+    "typecheck": "tsc -p .",
+    "lint": "biome check .",
+    "format": "biome check --write ."
+  },
+  "devDependencies": {
+    "@biomejs/biome": "^2.0.0",
+    "typescript": "^7.0.0"
+  }
+}
