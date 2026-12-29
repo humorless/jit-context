@@ -7,5 +7,6 @@
   },
   "homepage": "https://github.com/humorless/jit-context",
   "repository": "https://github.com/humorless/jit-context",
-  "license": "MIT"
+  "license": "MIT",
+  "types": "./types/index.d.ts"
 }

@@ -36,7 +36,7 @@ The idea comes from Lukas Domagala's talk [Just in Time Context for Agents](http
 
 ## Does the agent follow them?
 
-Measured with `claude plugin eval` on the example rules, copied into the sandbox's `~/.claude/jit-rules/`: each case runs with and without the plugin, with no user CLAUDE.md, plugins or memory (claude-opus-5-5, 3 runs per arm). Score 1.00 means the agent followed the rule in every run.
+Measured with `claude plugin eval` on the example rules, copied into the sandbox's `~/.claude/jit-rules/`: each case runs with and without the plugin, with no user CLAUDE.md, plugins or memory (plugin 0.4.0, claude-opus-5-5, 3 runs per arm). Score 1.00 means the agent followed the rule in every run.
 
 | The agent is asked to | Rule it should follow | With | Without |
 | --- | --- | --- | --- |
@@ -49,21 +49,21 @@ The last row shows where a rule matters less: when the diagram is the task, the 
 
 ## Who it is for
 
-Anyone who uses Claude Code and has Babashka. The plugin ships one rule, `next-jdbc`; you write the rest in `~/.claude/jit-rules/` or a project's `.claude/jit-rules/`. [`examples/`](examples/) holds my own rules, for a Clojure workflow (brepl, nREPL) and for documentation (Mermaid, a decisions log, READMEs): copy the ones that fit yours.
+Anyone who uses Claude Code; there is nothing else to install. The plugin ships one rule, `next-jdbc`; you write the rest in `~/.claude/jit-rules/` or a project's `.claude/jit-rules/`. [`examples/`](examples/) holds my own rules, for a Clojure workflow (brepl, nREPL) and for documentation (Mermaid, a decisions log, READMEs): copy the ones that fit yours.
 
 ## How it works
 
-A single Babashka script runs as a `PreToolUse` hook (Edit, Write, MultiEdit, Bash, Read) and a `SessionStart` hook. It holds no rule of its own: every rule is a Markdown file whose frontmatter says when it fires and how.
+jit-context is a [mod](https://code.claude.com/docs/en/plugins/mods/overview.md): TypeScript that Claude Code itself runs when a tool is called (Edit, Write, MultiEdit, Bash, Read), with no separate process or runtime. It holds no rule of its own: every rule is a Markdown file whose frontmatter says when it fires and how.
 
 | Mode | What happens | Used for |
 | --- | --- | --- |
-| `context` | The rule text is added as `additionalContext`, once per session | Rules that can be applied after the first edit |
+| `context` | The rule text goes to the agent along with the tool's result, once per session | Rules that can be applied after the first edit |
 | `deny-once` | The first attempt is denied with the rule text as the reason; the retry passes | Rules the agent must know before acting |
 | `guard` | Denied every time while the rule's check fails | `brepl` while nREPL is down |
 
-Claude Code delivers a PreToolUse `additionalContext` alongside the tool's result, so the agent sees a `context` rule just after its first matching action. That is why rules needed beforehand use `deny-once`, or trigger on `Read`: Claude Code requires a Read before an Edit of an existing file, so a rule triggered by Read arrives before the first edit.
+The agent sees a `context` rule just after its first matching action. That is why rules needed beforehand use `deny-once`, or trigger on `Read`: Claude Code requires a Read before an Edit of an existing file, so a rule triggered by Read arrives before the first edit.
 
-After compaction or `/clear`, the per-session record is reset, so rules come back the next time they trigger.
+Which rules the agent has seen is kept with the conversation. After a compaction or `/clear` they come back the next time they trigger; a resumed session does not repeat them. A subagent has its own context, so it gets its own copy.
 
 ### Writing a rule
 
@@ -82,49 +82,51 @@ triggers:                # the rule fires when ANY trigger matches
 Text injected into the agent's context.
 ```
 
-All fields of one trigger must match:
+All fields of one trigger must match. Regexes are JavaScript's, with the `u` flag; start one with `(?i)`, `(?m)` or `(?s)` to set flags.
 
 | Field | Matches |
 | --- | --- |
 | `tools` | Required. Any of Edit, Write, MultiEdit, Bash, Read. |
-| `globs` | The file path. Java glob syntax, case-insensitive; a leading `**/` also matches zero directories. A file inside the project is matched by its path relative to the project, a file outside by its absolute path. |
+| `globs` | The file path, case-insensitive. `*` and `?` stay within a directory, `**` crosses them, `**/` also matches zero directories; `[a-z]`, `[!a-z]` and `{a,b}` work. A file inside the project is matched by its path relative to the project, a file outside by its absolute path. |
 | `content` | A regex. Read: the first 8 KB of the file. Edit, Write, MultiEdit: the newly written text. |
 | `command`, `command-not` | Regexes over the Bash command; `command-not` excludes. |
 
 Other fields:
 
 - `inject-file`: inject this file instead of the body when it exists (its frontmatter stripped), else fall back to the body. `~/.claude/` means the config directory, `~/` the home directory, a relative path the rule's directory. `inject-file-intro` is put in front of the file's content.
-- `check` (with `mode: guard` only): a named check implemented in jit-context. A rule file never runs commands. The one check so far is `port-open`:
+- `check` (with `mode: guard` only): a named check implemented in jit-context. A rule file never runs commands. The one check so far is `port-open`, which passes when something listens on that port of this machine:
 
   ```yaml
   check:
     port-open:
       port-from:            # the first source that gives a port wins
         - flag: '-p|--port' # the number after this flag in the Bash command
-        - file: .nrepl-port # a number in this file, relative to the tool call's cwd
+        - file: .nrepl-port # a number in this file, relative to the session's cwd
         - value: 1667
   ```
 
   The body can use `{{port}}`.
 
-A rule file that does not parse is skipped with a message on stderr; the other rules still fire.
+A rule file that does not parse is skipped, with a line in the transcript that says why; the other rules still fire.
 
 ### Where rules come from
 
 | Layer | Directory | Config file |
 | --- | --- | --- |
 | bundled | `rules/` in the plugin | |
-| user | `~/.claude/jit-rules/` | `~/.claude/jit-context.edn` |
-| project | `<project>/.claude/jit-rules/` | `<project>/.claude/jit-context.edn` |
+| user | `~/.claude/jit-rules/` | `~/.claude/jit-context.json` |
+| project | `<project>/.claude/jit-rules/` | `<project>/.claude/jit-context.json` |
 
-The closer layer wins: a rule with the same id replaces the farther one entirely, and a layer's config file can turn off rules of the farther layers, by id (the file name without `.md`). The config is read on every tool call, so a change applies at once:
+The closer layer wins: a rule with the same id replaces the farther one entirely, and a layer's config file can turn off rules of the farther layers, by id (the file name without `.md`). `disableBundled` turns off every bundled rule. Rules and config are read on every tool call, so a change applies at once:
 
-```clojure
-{:disable-bundled true   ; turn off every bundled rule
- :disable ["next-jdbc"]} ; turn off these ids
+```json
+{
+  "disableBundled": true,
+  "disable": ["next-jdbc"]
+}
 ```
 
-The project is `$CLAUDE_PROJECT_DIR` (set by Claude Code), else the tool call's working directory. Project rules may come from a repository you cloned, so their `inject-file` and `port-from` `file:` must point inside the project. Every rule regex, in every layer, gets 100 ms per match: a pattern that backtracks longer, such as `(a*)*\1b`, counts as no match and is reported on stderr with its rule file.
+Project rules may come from a repository you cloned, so their `inject-file` and `port-from` `file:` must point inside the project, links followed.
 
 ### Bundled and example rules
 
@@ -146,7 +148,7 @@ curl -fsSL -o ~/.claude/jit-rules/decisions.md https://raw.githubusercontent.com
 
 ## Install
 
-Requirements: Claude Code and [Babashka](https://babashka.org) (`bb` on your PATH). The example rules also use `brepl`, `mmdc`, `tmux` and `clojure`.
+Requirement: Claude Code 2.1.287 or later, where mods are on by default. On an older version the plugin installs but does nothing. The example rules also use `brepl`, `mmdc`, `tmux` and `clojure`.
 
 ```bash
 claude plugin marketplace add humorless/jit-context
@@ -164,33 +166,44 @@ claude plugin marketplace update jit-context
 claude plugin update jit-context@jit-context
 ```
 
-## Logs and state
+## See which rules fire
 
-- Every trigger appends one line to `~/.claude/logs/jit-context.jsonl`: time, session, agent id and type (inside a subagent), transcript path, tool, target, rules, mode. Use it to see which rules fire and to check in the transcript whether the agent followed them:
+Every trigger appends one line to `~/.claude/logs/jit-context/<session id>.jsonl`: time, session, agent id and type (inside a subagent), working directory, tool, target, rules, mode. Use it to count which rules fire, and the session id to check in the transcript whether the agent followed them:
 
-  ```bash
-  jq -r '"\(.rules|join(",")) \(.mode)"' ~/.claude/logs/jit-context.jsonl | sort | uniq -c | sort -rn
-  ```
+```bash
+cat ~/.claude/logs/jit-context/*.jsonl | jq -r '"\(.rules|join(",")) \(.mode)"' | sort | uniq -c | sort -rn
+```
 
-- Which rules a session has seen: one empty marker file per rule in `~/.claude/state/jit-context/<session_id>/`; a subagent has its own `<session_id>__<agent_id>/`, since it has its own context. Records untouched for 7 days are deleted.
-- `~/.claude` above means `$CLAUDE_CONFIG_DIR` when it is set, else `$HOME/.claude`, so sandboxed runs such as `claude plugin eval` keep their state and logs in their own config directory.
-- Environment overrides: `JIT_CONTEXT_DIR` (bundled rules), `JIT_CONTEXT_STATE_DIR`, `JIT_CONTEXT_LOG`.
+`~/.claude` here and above means `$CLAUDE_CONFIG_DIR` when it is set. When jit-context itself fails, the tool call goes ahead, so a bug never blocks work; `claude --debug` shows the reason.
 
-Any error inside the hook is written to stderr and the tool call is allowed, so a broken hook never blocks work.
+## Upgrade from 0.4
+
+0.5 replaces the Babashka hook with a mod. Rule files keep their format; check these:
+
+- **Regexes** are JavaScript's instead of Java's. `(?m)`, `(?i)` and `(?s)` at the start still work. Java-only syntax (`\A`, `\z`, `\Q…\E`, `a++`, flags in the middle) is reported in the transcript and the rule is skipped.
+- **Config** moves from `jit-context.edn` to `jit-context.json`: `{:disable-bundled true :disable ["x"]}` becomes `{"disableBundled": true, "disable": ["x"]}`. A leftover `.edn` file is pointed out when a session starts.
+- **Logs** are one file per session under `~/.claude/logs/jit-context/`. `~/.claude/logs/jit-context.jsonl` and `~/.claude/state/jit-context/` are no longer used; you can delete them.
+- The `JIT_CONTEXT_DIR`, `JIT_CONTEXT_STATE_DIR` and `JIT_CONTEXT_LOG` variables are gone.
 
 ## Development
 
+There is no build step: Claude Code loads the TypeScript in `hooks/` as it is. `vendor/` holds an unmodified copy of [js-yaml](https://github.com/nodeca/js-yaml). The checks need Node 22.18 or later:
+
 ```bash
-bb test   # runs the hook as a subprocess against simulated hook JSON
-bb lint   # clj-kondo + cljfmt
+npm install
+npm test            # the mod in Claude Code's own test kit, then the shipped rule files
+npm run lint        # Biome; npm run format fixes
+npm run typecheck   # needs .claude-plugin/types/, see below
 claude plugin validate . --strict
 ```
+
+`claude --plugin-dir .` runs your working copy instead of the installed plugin. It also writes the type declarations that `typecheck` needs.
 
 ## Limitations
 
 - Only edits made through Claude Code's own tools are seen; a file changed with `sed` or `cat >` from Bash does not trigger anything.
-- A subagent's own compaction does not reset its record; only the main session's does.
-- The hook reads the rule files on every matching tool call; keep rule directories small.
+- `port-open` connects through `bash`. Where there is none, it sends an HTTP request instead, which a server of another protocol may log as an error.
+- The rule files are read on every matching tool call; keep rule directories small.
 
 See [CHANGELOG.md](CHANGELOG.md) for what changed in each version.
 

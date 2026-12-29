@@ -1,7 +1,6 @@
-.cpcache/
+# engine-written type declarations (claude --plugin-dir .)
+.claude-plugin/types/
+node_modules/
+evals/results/
 .clj-kondo/
 .lsp/
-.nrepl-port
-evals/results/
-# test session markers, if a test ever writes state relative to the repo
-/test-*/

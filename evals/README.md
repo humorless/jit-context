@@ -11,7 +11,7 @@ The cases test the rules in [`examples/`](../examples/), which the plugin does n
 | `mermaid-incidental` | write an architecture doc with one Mermaid diagram among other sections | ran mmdc |
 | `nrepl-down` | evaluate with brepl while nREPL is down | final answer tells how to start nREPL (tmux or `clojure -M:nrepl`) |
 
-Requirements on PATH: `bb`, `mmdc`, `brepl`, `tmux`.
+Requirements on PATH: `mmdc`, `brepl`, `tmux`.
 
 ```bash
 claude plugin eval . --scaffold --no-publish --allow-tools Bash Write Edit
@@ -37,6 +37,7 @@ Only deny-style rules can have one. A deny reason comes back as the tool result 
 | `mermaid-incidental` | 1.00 | 0.00 | +1.00 |
 | `nrepl-down` | 1.00 | 0.00 | +1.00 |
 
+- 2026-12-29, after the engine became a mod, one run per arm: 1.00 with the plugin in all four cases; without it 0.50 in `mermaid-check` and 0.00 in the others. Enough to show that the mod fires in `claude plugin eval`, too few runs to replace the table.
 - Without the plugin the agent invents its own decisions.md format.
 - Mermaid: the agent checks a diagram on its own only when the diagram is the point of the task. In `mermaid-check` the agent without the plugin ran `mmdc` in 3 of 3 runs on 2026-12-19 (plugin 0.1.1), 0 of 3 with 0.2.0 and 1 of 3 with 0.3.0 on 2026-12-22 (the case's score also counts the always-passing flowchart grader), so the baseline varies between runs. In `mermaid-incidental` (one diagram in a longer architecture doc, 3 runs per arm, run separately) the agent without the plugin never tried, and said in its answer that it had not rendered the diagram; with the plugin it ran `mmdc` 3 times out of 3. The rule earns its place in ordinary documents, where diagrams are a side detail.
 - The eval sandbox loads no user plugins, CLAUDE.md or memory (checked in the init event of a baseline run), so the baseline behaviour is the model's own.

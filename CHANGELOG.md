@@ -6,6 +6,27 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+### Changed
+
+- **Breaking:** the Babashka hook is replaced by a [mod](https://code.claude.com/docs/en/plugins/mods/overview.md), TypeScript that Claude Code runs itself. Babashka is no longer needed; Claude Code 2.1.287 or later is.
+- **Breaking:** rule regexes are JavaScript's instead of Java's. A leading `(?i)`, `(?m)` or `(?s)` still works; Java-only syntax is reported and the rule skipped.
+- **Breaking:** the config file is `jit-context.json` instead of `jit-context.edn`. A leftover `.edn` file is pointed out when a session starts.
+- **Breaking:** the log is one file per session, `~/.claude/logs/jit-context/<session id>.jsonl`, without `transcript_path`; a guard's lines have the mode `guard` instead of `deny`.
+- Problems in a rule or config file appear in the transcript instead of on the hook's stderr.
+- `**/` matches zero directories anywhere in a glob, not only at its start.
+- `port-open` also accepts a server that listens on `::1` alone.
+
+### Fixed
+
+- A resumed or rewound conversation keeps the right record of the rules it has seen.
+- A subagent's own compaction brings its rules back.
+- A `context` rule is no longer used up by a tool call that was refused.
+
+### Removed
+
+- The `JIT_CONTEXT_DIR`, `JIT_CONTEXT_STATE_DIR` and `JIT_CONTEXT_LOG` variables, and the state directory `~/.claude/state/jit-context/`.
+- The 100 ms limit per regex: the engine that runs mods bounds backtracking itself, and a test checks that it does.
+
 ### Added
 
 - Example rule `writing-readme`: an outline and checks the agent sees before it writes a `README.md` (`deny-once`). Like the other examples, it is off until you copy it into `~/.claude/jit-rules/`.
