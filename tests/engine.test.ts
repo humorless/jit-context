@@ -225,19 +225,16 @@ describe('triggers', () => {
   })
 
   describe('Read', () => {
-    const jdbc = rule(
-      "mode: context\ntriggers:\n  - tools: [Read]\n    content: 'next\\.jdbc'",
-      'JDBC',
-    )
-    const files = { [`${USER_RULES}/jdbc.md`]: jdbc }
+    const zod = rule("mode: context\ntriggers:\n  - tools: [Read]\n    content: 'zod'", 'ZOD')
+    const files = { [`${USER_RULES}/zod.md`]: zod }
 
     test('is matched by the head of the file', async ($, on) => {
-      createWorld(on, { ...files, [TXT]: '(:require [next.jdbc])' })
-      expect((await read($, TXT)).context).toEqual(['JDBC\n'])
+      createWorld(on, { ...files, [TXT]: "import 'zod'" })
+      expect((await read($, TXT)).context).toEqual(['ZOD\n'])
     })
 
     test('ignores what comes after 8 KB', async ($, on) => {
-      createWorld(on, { ...files, [TXT]: `${';'.repeat(9000)}next.jdbc` })
+      createWorld(on, { ...files, [TXT]: `${';'.repeat(9000)}zod` })
       expect((await read($, TXT)).context).toBeUndefined()
     })
 

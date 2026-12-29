@@ -15,41 +15,41 @@ flowchart LR
 
 | You want a rule that | Use |
 | --- | --- |
-| applies to files matched by path, such as Clojure conventions for `*.clj` | Claude Code's `.claude/rules/` with `paths` |
-| applies to files that use a library, such as `next.jdbc` | jit-context, `content` trigger |
-| applies when the agent runs a command, such as `brepl` | jit-context, `command` trigger |
+| applies to files matched by path, such as conventions for `*.tsx` | Claude Code's `.claude/rules/` with `paths` |
+| applies to files that use a library, such as Zod | jit-context, `content` trigger |
+| applies when the agent runs a command, such as `npm publish` | jit-context, `command` trigger |
 | the agent must see before it acts, even when it writes a new file | jit-context, `deny-once` mode |
-| blocks an action while a precondition fails, such as nREPL being down | jit-context, `guard` mode |
+| blocks an action while a precondition fails, such as the dev server being down | jit-context, `guard` mode |
 
 Checked on Claude Code 2.1.355: a `paths` rule arrives right after the agent reads a matching file (also with `cat` from Bash), so before its first edit, and right after a Write of a new file. Use Claude Code rules where they are enough; they need no plugin.
 
 ## Why
 
-A CLAUDE.md full of conditional rules ("when you see `deps.edn`, load the brepl skill", "before committing, check Mermaid diagrams") has two problems:
+A CLAUDE.md full of conditional rules ("before publishing, check the changelog", "after editing a diagram, check that it renders") has two problems:
 
 1. **The agent has to remember and choose to follow them.** Asking an agent to read something tends to get skipped ("I know what I'm doing"). Putting the text into its context at the right moment works.
 2. **Rules loaded every session dilute the ones that matter.** Most of them are irrelevant to most sessions.
 
-With Claude Code rules and jit-context, CLAUDE.md keeps only the rules that matter in every session. My global CLAUDE.md went from 4.2 KB to 1.2 KB; the rest became path rules in `~/.claude/rules/` and the jit-context rules in [`examples/`](examples/), which arrive when they apply.
+With Claude Code rules and jit-context, CLAUDE.md keeps only the rules that matter in every session. My global CLAUDE.md went from 4.2 KB to 1.2 KB; the rest became path rules in `~/.claude/rules/` and jit-context rules, which arrive when they apply.
 
 The idea comes from Lukas Domagala's talk [Just in Time Context for Agents](https://www.youtube.com/watch?v=_yd3ADQ0xCk) (AI Tools & Practices @ Clojure/Conj 2026).
 
 ## Does the agent follow them?
 
-Measured with `claude plugin eval` on the example rules, copied into the sandbox's `~/.claude/jit-rules/`: each case runs with and without the plugin, with no user CLAUDE.md, plugins or memory (plugin 0.4.0, claude-opus-5-5, 3 runs per arm). Score 1.00 means the agent followed the rule in every run.
+Measured with `claude plugin eval` on the example rules, copied into the sandbox's `~/.claude/jit-rules/`: each case runs with and without the plugin, with no user CLAUDE.md, plugins or memory (claude-opus-5-5, 3 runs per arm; the dev server row with 0.5.0, the others with 0.4.0). Score 1.00 means the agent followed the rule in every run.
 
 | The agent is asked to | Rule it should follow | With | Without |
 | --- | --- | --- | --- |
 | record a decision in `docs/decisions.md` | use the Before/Decision/Reason entry format | 1.00 | 0.00 |
 | write an architecture doc with one Mermaid diagram | validate the diagram with mmdc | 1.00 | 0.00 |
-| evaluate code with brepl while nREPL is down | tell the user how to start nREPL | 1.00 | 0.00 |
+| run the end-to-end tests while the dev server is down | tell the user which port the server must be on | 1.00 | 0.00 |
 | write a doc whose point is a Mermaid diagram | validate the diagram with mmdc | 1.00 | 0.67 |
 
 The last row shows where a rule matters less: when the diagram is the task, the model often validates it on its own; when it is a side detail, never. Cases, graders and notes are in [`evals/`](evals/).
 
 ## Who it is for
 
-Anyone who uses Claude Code; there is nothing else to install. The plugin ships one rule, `next-jdbc`; you write the rest in `~/.claude/jit-rules/` or a project's `.claude/jit-rules/`. [`examples/`](examples/) holds my own rules, for a Clojure workflow (brepl, nREPL) and for documentation (Mermaid, a decisions log, READMEs): copy the ones that fit yours.
+Anyone who uses Claude Code; there is nothing else to install. The plugin ships one rule, `zod`; you write the rest in `~/.claude/jit-rules/` or a project's `.claude/jit-rules/`. [`examples/`](examples/) holds rules for documentation (Mermaid, a decisions log, READMEs) and for a JavaScript project (publishing to npm, end-to-end tests): copy the ones that fit yours.
 
 ## How it works
 
@@ -59,7 +59,7 @@ jit-context is a [mod](https://code.claude.com/docs/en/plugins/mods/overview.md)
 | --- | --- | --- |
 | `context` | The rule text goes to the agent along with the tool's result, once per session | Rules that can be applied after the first edit |
 | `deny-once` | The first attempt is denied with the rule text as the reason; the retry passes | Rules the agent must know before acting |
-| `guard` | Denied every time while the rule's check fails | `brepl` while nREPL is down |
+| `guard` | Denied every time while the rule's check fails | End-to-end tests while the dev server is down |
 
 The agent sees a `context` rule just after its first matching action. That is why rules needed beforehand use `deny-once`, or trigger on `Read`: Claude Code requires a Read before an Edit of an existing file, so a rule triggered by Read arrives before the first edit.
 
@@ -74,10 +74,10 @@ A rule is one `.md` file. Its id is the file name without `.md`, or `id:` in the
 mode: context            # context | deny-once | guard
 triggers:                # the rule fires when ANY trigger matches
   - tools: [Read, Edit, Write, MultiEdit]
-    globs: ["**/*.clj", "**/*.cljc"]
-    content: 'next\.jdbc'
+    globs: ["**/*.ts", "**/*.tsx"]
+    content: 'from [''"]zod'
 ---
-# next.jdbc
+# Zod
 
 Text injected into the agent's context.
 ```
@@ -101,8 +101,8 @@ Other fields:
     port-open:
       port-from:            # the first source that gives a port wins
         - flag: '-p|--port' # the number after this flag in the Bash command
-        - file: .nrepl-port # a number in this file, relative to the session's cwd
-        - value: 1667
+        - file: .dev-port   # a number in this file, relative to the session's cwd
+        - value: 3000
   ```
 
   The body can use `{{port}}`.
@@ -122,7 +122,7 @@ The closer layer wins: a rule with the same id replaces the farther one entirely
 ```json
 {
   "disableBundled": true,
-  "disable": ["next-jdbc"]
+  "disable": ["zod"]
 }
 ```
 
@@ -132,10 +132,10 @@ Project rules may come from a repository you cloned, so their `inject-file` and 
 
 | Rule | Where | Trigger | Mode |
 | --- | --- | --- | --- |
-| `next-jdbc` | bundled, on after install | reading or editing a Clojure file that mentions `next.jdbc` or `clojure.java.jdbc` | context |
+| `zod` | bundled, on after install | reading or editing a JavaScript or TypeScript file that imports `zod` (what changed in Zod 4) | context |
 | `decisions` | [`examples/`](examples/) | editing `docs/decisions.md` (entry format) | deny-once |
-| `brepl-guide` | [`examples/`](examples/) | running `brepl` (injects `~/.claude/skills/brepl/SKILL.md` if present, else a short guide) | context |
-| `nrepl-down` | [`examples/`](examples/) | running `brepl` while its nREPL port does not answer | guard |
+| `npm-publish` | [`examples/`](examples/) | running `npm publish` without `--dry-run` (a release checklist) | deny-once |
+| `dev-server-down` | [`examples/`](examples/) | running Cypress or an `e2e` script while nothing listens on port 3000 | guard |
 | `mermaid` | [`examples/`](examples/) | writing a mermaid block, or editing `.mmd` | context |
 | `writing-readme` | [`examples/`](examples/) | writing or editing a `README.md` (my README outline; edit to taste) | deny-once |
 
@@ -148,7 +148,7 @@ curl -fsSL -o ~/.claude/jit-rules/decisions.md https://raw.githubusercontent.com
 
 ## Install
 
-Requirement: Claude Code 2.1.287 or later, where mods are on by default. On an older version the plugin installs but does nothing. The example rules also use `brepl`, `mmdc`, `tmux` and `clojure`.
+Requirement: Claude Code 2.1.287 or later, where mods are on by default. On an older version the plugin installs but does nothing. The `mermaid` example also uses `mmdc`.
 
 ```bash
 claude plugin marketplace add humorless/jit-context
@@ -180,6 +180,7 @@ cat ~/.claude/logs/jit-context/*.jsonl | jq -r '"\(.rules|join(",")) \(.mode)"' 
 
 0.5 replaces the Babashka hook with a mod. Rule files keep their format; check these:
 
+- **Clojure rules** are no longer shipped: `next-jdbc` was on after install, `brepl-guide` and `nrepl-down` were examples. Copies in `~/.claude/jit-rules/` keep working; get the files from the [v0.4.1 commit](https://github.com/humorless/jit-context/tree/a9bd2dd).
 - **Regexes** are JavaScript's instead of Java's. `(?m)`, `(?i)` and `(?s)` at the start still work. Java-only syntax (`\A`, `\z`, `\Q…\E`, `a++`, flags in the middle) is reported in the transcript and the rule is skipped.
 - **Config** moves from `jit-context.edn` to `jit-context.json`: `{:disable-bundled true :disable ["x"]}` becomes `{"disableBundled": true, "disable": ["x"]}`. A leftover `.edn` file is pointed out when a session starts.
 - **Logs** are one file per session under `~/.claude/logs/jit-context/`. `~/.claude/logs/jit-context.jsonl` and `~/.claude/state/jit-context/` are no longer used; you can delete them.

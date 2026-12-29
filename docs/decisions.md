@@ -109,3 +109,9 @@ Reason: A mod has no sockets. HTTP alone worked, but a real nREPL server printed
 Before: `jit-context.edn`.
 Decision: `jit-context.json` with `disableBundled` and `disable`. The old file is not read; a line in the transcript points it out at session start.
 Reason: EDN is unknown outside Clojure and would need a second parser. Reading both formats would keep that parser for two settings.
+
+## 2026-12-29 — Shipped rules are for a general audience
+
+Before: The bundled `next-jdbc` rule and two of the examples (`brepl-guide`, `nrepl-down`) served a Clojure workflow.
+Decision: Replace them one for one, so each mode still has an example: `zod` (bundled, content trigger), `npm-publish` (deny-once on a command), `dev-server-down` (guard). The `nrepl-down` eval case becomes `dev-server-down`. Released together with the mod as 0.5.0, so users adapt once.
+Reason: Dropping Babashka opens the plugin to people who do not write Clojure, and the examples have to make sense to them. Zod was chosen because version 4 changed behaviour in ways that fail in silence, while most examples are for version 3. Every statement in the rule was checked by running Zod 4.6.7; one expected change (`z.record()` with one argument failing) turned out not to happen and was left out. The first grader of the new eval case accepted any mention of a dev server and scored 1.00 without the plugin too; it now asks for the port, which only the rule knows.

@@ -26,10 +26,13 @@ const write = (path, text = '') => ({ tool: 'Write', path: `/work/app/${path}`, 
 const read = (path, text) => ({ ...write(path, text), tool: 'Read' })
 
 const fires = {
-  'next-jdbc': [
-    [read('src/db.clj', '(:require [next.jdbc :as jdbc])'), true],
-    [write('src/db.clj', "(require '[clojure.java.jdbc])"), true],
-    [write('notes.md', 'next.jdbc'), false],
+  zod: [
+    [read('src/a.ts', "import { z } from 'zod'"), true],
+    [read('src/a.ts', 'import * as z from "zod/v4"'), true],
+    [write('src/a.cjs', "const { z } = require('zod')"), true],
+    [write('src/a.ts', "import { zodResolver } from '@hookform/resolvers/zod'"), false],
+    [write('src/a.ts', "import x from 'zod-to-json-schema'"), false],
+    [write('notes.md', "import { z } from 'zod'"), false],
   ],
   decisions: [
     [write('docs/decisions.md'), true],
@@ -47,16 +50,19 @@ const fires = {
     [write('docs/a.md', '# A\n\n```mermaid\nflowchart LR\n'), true],
     [write('docs/a.md', '# A\n'), false],
   ],
-  'brepl-guide': [
-    [bash("brepl <<'EOF'\n(+ 1 2)\nEOF"), true],
-    [bash('cd app\nbrepl -f a.clj'), true],
-    [bash('echo $(brepl 1)'), true],
-    [bash('brepl balance a.clj'), false],
-    [bash('rg brepl README.md'), false],
+  'npm-publish': [
+    [bash('npm publish'), true],
+    [bash('npm test && npm publish --access public'), true],
+    [bash('pnpm publish --tag next'), true],
+    [bash('npm publish --dry-run'), false],
+    [bash('rg "npm publish" docs'), false],
   ],
-  'nrepl-down': [
-    [bash('cd app && brepl 1'), true],
-    [bash('brepl --version'), false],
+  'dev-server-down': [
+    [bash('npx cypress run'), true],
+    [bash('cd web && npm run e2e'), true],
+    [bash('pnpm test:e2e'), true],
+    [bash('npx cypress verify'), false],
+    [bash('npm test'), false],
   ],
 }
 
@@ -72,6 +78,6 @@ for (const [id, cases] of Object.entries(fires)) {
   })
 }
 
-test('only next-jdbc is on after install', () => {
-  assert.deepEqual(Object.keys(load('rules')), ['next-jdbc'])
+test('only zod is on after install', () => {
+  assert.deepEqual(Object.keys(load('rules')), ['zod'])
 })

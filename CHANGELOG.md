@@ -6,6 +6,8 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-29
+
 ### Changed
 
 - **Breaking:** the Babashka hook is replaced by a [mod](https://code.claude.com/docs/en/plugins/mods/overview.md), TypeScript that Claude Code runs itself. Babashka is no longer needed; Claude Code 2.1.287 or later is.
@@ -24,11 +26,14 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ### Removed
 
+- **Breaking:** the Clojure rules: the bundled `next-jdbc` and the examples `brepl-guide` and `nrepl-down`. Copies in `~/.claude/jit-rules/` keep working.
 - The `JIT_CONTEXT_DIR`, `JIT_CONTEXT_STATE_DIR` and `JIT_CONTEXT_LOG` variables, and the state directory `~/.claude/state/jit-context/`.
 - The 100 ms limit per regex: the engine that runs mods bounds backtracking itself, and a test checks that it does.
 
 ### Added
 
+- Bundled rule `zod`: what changed in Zod 4, sent when a file imports it.
+- Example rules `npm-publish` (`deny-once`) and `dev-server-down` (`guard`).
 - Example rule `writing-readme`: an outline and checks the agent sees before it writes a `README.md` (`deny-once`). Like the other examples, it is off until you copy it into `~/.claude/jit-rules/`.
 
 ## [0.4.1] - 2026-12-28
