@@ -30,7 +30,7 @@ A CLAUDE.md full of conditional rules ("when you see `deps.edn`, load the brepl 
 1. **The agent has to remember and choose to follow them.** Asking an agent to read something tends to get skipped ("I know what I'm doing"). Putting the text into its context at the right moment works.
 2. **Rules loaded every session dilute the ones that matter.** Most of them are irrelevant to most sessions.
 
-With Claude Code rules and jit-context, CLAUDE.md keeps only the rules that matter in every session. The author's global CLAUDE.md went from 4.2 KB to 1.2 KB; the rest became path rules in `~/.claude/rules/` and the jit-context rules in [`examples/`](examples/), which arrive when they apply.
+With Claude Code rules and jit-context, CLAUDE.md keeps only the rules that matter in every session. My global CLAUDE.md went from 4.2 KB to 1.2 KB; the rest became path rules in `~/.claude/rules/` and the jit-context rules in [`examples/`](examples/), which arrive when they apply.
 
 The idea comes from Lukas Domagala's talk [Just in Time Context for Agents](https://www.youtube.com/watch?v=_yd3ADQ0xCk) (AI Tools & Practices @ Clojure/Conj 2026).
 
@@ -49,7 +49,7 @@ The last row shows where a rule matters less: when the diagram is the task, the 
 
 ## Who it is for
 
-Anyone who uses Claude Code and has Babashka. The plugin ships one rule, `next-jdbc`; you write the rest in `~/.claude/jit-rules/` or a project's `.claude/jit-rules/`. [`examples/`](examples/) holds the author's own rules for a Clojure workflow (brepl, nREPL, Mermaid, a decisions log): copy the ones that fit yours.
+Anyone who uses Claude Code and has Babashka. The plugin ships one rule, `next-jdbc`; you write the rest in `~/.claude/jit-rules/` or a project's `.claude/jit-rules/`. [`examples/`](examples/) holds my own rules, for a Clojure workflow (brepl, nREPL) and for documentation (Mermaid, a decisions log, READMEs): copy the ones that fit yours.
 
 ## How it works
 
@@ -135,6 +135,7 @@ The project is `$CLAUDE_PROJECT_DIR` (set by Claude Code), else the tool call's 
 | `brepl-guide` | [`examples/`](examples/) | running `brepl` (injects `~/.claude/skills/brepl/SKILL.md` if present, else a short guide) | context |
 | `nrepl-down` | [`examples/`](examples/) | running `brepl` while its nREPL port does not answer | guard |
 | `mermaid` | [`examples/`](examples/) | writing a mermaid block, or editing `.mmd` | context |
+| `writing-readme` | [`examples/`](examples/) | writing or editing a `README.md` (my README outline; edit to taste) | deny-once |
 
 To use an example, copy it into `~/.claude/jit-rules/` and edit it to taste:
 

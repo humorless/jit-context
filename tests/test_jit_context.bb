@@ -103,6 +103,14 @@
       (is (nil? (:permissionDecision retry)))
       (is (str/includes? (:additionalContext retry) "markdownlint-cli2")))))
 
+(deftest writing-readme-denied-once-then-allowed
+  (let [write-readme #(pre "test-writing-readme" "Write" {:file_path "/p/README.md" :content "# x"})
+        first-call (write-readme)
+        retry (write-readme)]
+    (is (= "deny" (:permissionDecision first-call)))
+    (is (str/includes? (:permissionDecisionReason first-call) "Order for a new README"))
+    (is (nil? (:permissionDecision retry)))))
+
 (deftest brepl-denied-while-nrepl-down
   (let [out (pre "test-nrepl-down" "Bash" {:command "brepl -p 1 '(+ 1 2)'"})
         again (pre "test-nrepl-down" "Bash" {:command "brepl -p 1 '(+ 1 2)'"})]
@@ -530,7 +538,7 @@
 
 (deftest bundled-rules-are-only-what-native-rules-cannot-do
   (is (= #{"next-jdbc"} (rule-ids plugin-rules-dir)))
-  (is (= #{"brepl-guide" "decisions" "mermaid" "nrepl-down"} (rule-ids example-rules-dir)))
+  (is (= #{"brepl-guide" "decisions" "mermaid" "nrepl-down" "writing-readme"} (rule-ids example-rules-dir)))
   (is (not (fs/exists? (fs/path plugin-rules-dir ".markdownlint-cli2.jsonc")))))
 
 (let [{:keys [fail error]} (run-tests 'test-jit-context)]

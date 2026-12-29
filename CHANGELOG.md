@@ -6,6 +6,10 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+### Added
+
+- Example rule `writing-readme`: an outline and checks the agent sees before it writes a `README.md` (`deny-once`). Like the other examples, it is off until you copy it into `~/.claude/jit-rules/`.
+
 ## [0.4.1] - 2026-12-28
 
 ### Fixed
