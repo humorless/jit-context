@@ -89,9 +89,9 @@ To remove it, run `claude plugin uninstall jit-context@jit-context`. Your own ru
 
 To undo it, delete `~/.claude/jit-rules/decisions.md` and the folder.
 
-## Choose or write a rule
+## Choose a rule
 
-Put rules in `~/.claude/jit-rules/` for yourself or in `<project>/.claude/jit-rules/` for a project. A change applies at once. Start from one of these:
+`zod` is on after install. The [`examples/`](examples/) show each mode and are off until you copy them, as in the quick start:
 
 | Rule | Where | Trigger | Mode |
 | --- | --- | --- | --- |
@@ -100,11 +100,16 @@ Put rules in `~/.claude/jit-rules/` for yourself or in `<project>/.claude/jit-ru
 | `npm-publish` | [`examples/`](examples/) | running `npm publish` without `--dry-run` (a release checklist) | deny-once |
 | `dev-server-down` | [`examples/`](examples/) | running Cypress or an `e2e` script while nothing listens on port 3000 | guard |
 | `mermaid` | [`examples/`](examples/) | writing a mermaid block, or editing `.mmd` | context |
-| `writing-readme` | [`examples/`](examples/) | writing or editing a `README.md` (my README outline; edit to taste) | deny-once |
 
-The `mermaid` example needs `mmdc`. To turn a bundled rule off, put `{"disable": ["zod"]}` in `~/.claude/jit-context.json`.
+The `mermaid` example needs `mmdc`.
 
-The mode decides how a rule reaches the agent:
+[humorless/jit-rules](https://github.com/humorless/jit-rules) has general rules I use myself, with their own install command: `writing-readme` (a README outline), `release` (version files, changelog and tag must agree) and `consider-ci` (when to suggest CI).
+
+To turn a bundled rule off, put `{"disable": ["zod"]}` in `~/.claude/jit-context.json`.
+
+## Write your own rule
+
+Put rules in `~/.claude/jit-rules/` for yourself or in `<project>/.claude/jit-rules/` for a project. A change applies at once. The mode decides how a rule reaches the agent:
 
 | Mode | What happens | Used for |
 | --- | --- | --- |
@@ -135,7 +140,7 @@ I measured four cases with `claude plugin eval`, with and without the plugin and
 | run the end-to-end tests while the dev server is down | tell the user which port the server must be on | 1.00 | 0.00 |
 | write a doc whose point is a Mermaid diagram | validate the diagram with mmdc | 1.00 | 0.67 |
 
-In the last row the diagram is the task itself, and the model often validates it without the rule. This is one model and few runs, and `zod`, `npm-publish` and `writing-readme` have no eval case. Details are in [`evals/`](evals/).
+In the last row the diagram is the task itself, and the model often validates it without the rule. This is one model and few runs, and `zod` and `npm-publish` have no eval case. Details are in [`evals/`](evals/).
 
 ## Limitations and security
 

@@ -40,11 +40,6 @@ const fires = {
     [write('docs/other.md'), false],
     [read('docs/decisions.md', ''), false],
   ],
-  'writing-readme': [
-    [write('README.md'), true],
-    [write('packages/a/readme.md'), true],
-    [write('docs/notes.md'), false],
-  ],
   mermaid: [
     [write('a.mmd'), true],
     [write('docs/a.md', '# A\n\n```mermaid\nflowchart LR\n'), true],
