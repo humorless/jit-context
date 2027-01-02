@@ -76,6 +76,8 @@ Reason: The goal set earlier was a general engine that others can strip of one d
 
 ## 2026-12-29 — Publish the README rule as an example named writing-readme
 
+Superseded by: 2027-01-02 — writing-readme lives only in humorless/jit-rules
+
 Before: The rule existed only in the author's `~/.claude/jit-rules/readme.md`. `examples/` held four rules.
 Decision: Add it as `examples/writing-readme.md`, text unchanged, off by default like the other examples, and labelled in the README as one person's outline. It has no eval case yet, and the README's results table does not mention it.
 Reason: It applies to most projects, not only Clojure ones, and shows why `deny-once` exists: a new README has no Read before it, so a `paths` rule arrives only after the Write. The file is not called `readme.md` because GitHub would show it as the description of the `examples/` directory.
@@ -121,3 +123,9 @@ Reason: Dropping Babashka opens the plugin to people who do not write Clojure, a
 Before: The README (213 lines) held the full rule reference before Install, the 0.4 upgrade notes, and security notes spread over three sections. It had no worked example, no quick start and no removal step.
 Decision: Restructure it along `examples/writing-readme.md`. The rule fields, layers and resend behaviour move to `docs/writing-rules.md`, the upgrade notes to the 0.5.0 changelog entry.
 Reason: A new reader wants to know what it is and see it work before reading syntax, and the project's own README should follow the outline it ships.
+
+## 2027-01-02 — writing-readme lives only in humorless/jit-rules
+
+Before: The same rule text was in `examples/writing-readme.md` here and in the humorless/jit-rules repository.
+Decision: Delete the copy here, with its trigger test, and link to jit-rules from the README. `examples/` shows the modes and triggers and feeds the evals; jit-rules holds general rules to use as they are. The README section on choosing and writing rules becomes two sections.
+Reason: Two copies have to be kept in sync by hand. No eval case used this one. The price is that nothing tests the rule's triggers any more, since jit-rules has no tests.

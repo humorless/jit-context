@@ -9,6 +9,11 @@ All notable changes to this project are documented here. The format follows [Kee
 ### Changed
 
 - README: reordered, with an example before Install, a quick start, how to remove the plugin, and limitations and security in one section. The rule file reference moves to [docs/writing-rules.md](docs/writing-rules.md), the notes on upgrading from 0.4 to the 0.5.0 entry below.
+- README: choosing a rule and writing one are separate sections, and the first links to [humorless/jit-rules](https://github.com/humorless/jit-rules).
+
+### Removed
+
+- Example rule `writing-readme`, which now lives only in [humorless/jit-rules](https://github.com/humorless/jit-rules). Copies in `~/.claude/jit-rules/` keep working.
 
 ## [0.5.0] - 2026-12-29
 
